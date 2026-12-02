@@ -110,11 +110,11 @@
             <div id="photo-list" class="photo-list" aria-live="polite"></div>
           </section>
 
-          <div class="generate-wrap"><p class="privacy-note">🔒 Deine Angaben und dein API-Key bleiben in deinem Browser.</p><div id="plan-notice" class="plan-notice" role="alert" aria-live="assertive" hidden><p id="api-hint">Dafür brauchst du deinen Groq-API-Key. Tippe oben auf ⚙️, um ihn sicher auf diesem Gerät zu hinterlegen.</p><p id="plan-error" hidden></p><button class="plan-notice-close" id="plan-notice-close" type="button" aria-label="Hinweis schließen">×</button></div><button class="primary-button generate-button" id="generate" type="submit"><span>✨</span> Meinen Wochenplan erstellen</button></div>
+          <div class="generate-wrap"><p class="privacy-note">🔒 Deine Angaben und dein API-Key bleiben in deinem Browser.</p><div id="plan-notice" class="plan-notice" role="alert" aria-live="assertive" hidden><p id="api-hint">Dafür brauchst du deinen Groq-API-Key. Tippe oben auf ⚙️, um ihn sicher auf diesem Gerät zu hinterlegen.</p><p id="plan-error" hidden></p><button class="plan-notice-close" id="plan-notice-close" type="button" aria-label="Hinweis schließen">×</button></div><button class="secondary-button full-button delete-plan-button" id="clear-plan-setup" data-clear-plan type="button" hidden>Wochenplan löschen</button><button class="primary-button generate-button" id="generate" type="submit"><span>✨</span> Meinen Wochenplan erstellen</button></div>
         </form>
 
         <section id="plan-section" class="plan-section" hidden>
-          <div class="section-heading plan-title-row"><div><p class="eyebrow">GUT ESSEN, GUT PLANEN</p><h2>Dein Wochenplan</h2></div><div class="export-actions"><button class="secondary-button" id="pdf-export" type="button">📄 Als PDF</button><button class="secondary-button" id="regenerate" type="button">↻ Neu planen</button></div></div>
+          <div class="section-heading plan-title-row"><div><p class="eyebrow">GUT ESSEN, GUT PLANEN</p><h2>Dein Wochenplan</h2></div><div class="export-actions"><button class="secondary-button" id="pdf-export" type="button">📄 Als PDF</button><button class="secondary-button" id="regenerate" type="button">↻ Neu planen</button><button class="secondary-button delete-plan-button" id="clear-plan" data-clear-plan type="button">Wochenplan löschen</button></div></div>
           <div class="budget-summary" id="budget-summary"></div>
           <div id="meal-list" class="meal-list"></div>
         </section>

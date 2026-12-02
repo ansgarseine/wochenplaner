@@ -109,6 +109,8 @@ textarea::placeholder, input::placeholder { color: #a2aaa0; }
 .plan-title-row { align-items: center; margin-bottom: 13px; }
 .export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .secondary-button { min-height: 36px; border: 1px solid var(--line); border-radius: 10px; background: white; color: #465448; padding: 0 11px; font-size: 10px; font-weight: 700; }
+.delete-plan-button { border-color: #e8c5c0; color: #9b4a2d; }
+.delete-plan-button:hover { border-color: #d99a91; background: #fff5f3; }
 .budget-summary { background: #eef5eb; border-radius: 13px; padding: 14px 17px; color: var(--green-dark); font-size: 13px; font-weight: 700; margin-bottom: 14px; }
 .budget-summary.over-budget { background: var(--terra-pale); color: #9b4a2d; }
 .meal-list { display: grid; gap: 10px; }
