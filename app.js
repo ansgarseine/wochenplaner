@@ -448,11 +448,11 @@ async function callGroq({ swapId } = {}) {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model, temperature: 0.65, max_tokens: 4096,
+          model, temperature: 0.65, max_tokens: 8192,
           ...(model === 'openai/gpt-oss-120b' ? { reasoning_effort: 'low' } : {}),
           ...(hasImages ? {} : { response_format: { type: 'json_object' } }),
           messages: [
-            { role: 'system', content: 'Du bist eine präzise deutschsprachige Küchenplanungs-KI. Antworte ausschließlich mit einem validen JSON-Objekt im Format JSON und halte alle Budget-, Mengen- und Geräteanforderungen ein.' },
+            { role: 'system', content: 'Du bist eine präzise deutschsprachige Küchenplanungs-KI. Antworte ausschließlich mit einem validen JSON-Objekt im Format JSON und halte alle Budget-, Mengen- und Geräteanforderungen ein. Formuliere Zutaten und Zubereitungsschritte praxisnah, klar und kompakt: kurze, präzise Sätze ohne unnötige Fülltexte.' },
             { role: 'user', content: hasImages ? userContent : buildPrompt({ swapId }) }
           ]
         })
