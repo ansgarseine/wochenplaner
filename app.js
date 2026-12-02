@@ -31,31 +31,78 @@ function readSavedState() {
       },
       plan: Array.isArray(saved.plan) ? saved.plan : [],
       shoppingList: Array.isArray(saved.shoppingList) ? saved.shoppingList : [],
+      pantryItems: Array.isArray(saved.pantryItems) ? saved.pantryItems : [],
+      dislikedRecipes: Array.isArray(saved.dislikedRecipes) ? saved.dislikedRecipes : [],
       favorites: Array.isArray(saved.favorites) ? saved.favorites : [],
       checkedItems: Array.isArray(saved.checkedItems) ? saved.checkedItems : [],
+      weekConsumed: Boolean(saved.weekConsumed),
+      weekPantrySnapshot: Array.isArray(saved.weekPantrySnapshot) ? saved.weekPantrySnapshot : [],
       activeTab: 'plan'
     };
   } catch (error) {
     console.error('Gespeicherte Einstellungen konnten nicht gelesen werden.', error);
-    return { settings: { people: 2, days: 5, budget: 80, store: 'Discounter (Aldi/Lidl)', equipment: ['Herd & Pfanne'], preferences: [], customPreferences: '', pantry: '', preset: '' }, plan: [], shoppingList: [], favorites: [], checkedItems: [], activeTab: 'plan' };
+    return { settings: { people: 2, days: 5, budget: 80, store: 'Discounter (Aldi/Lidl)', equipment: ['Herd & Pfanne'], preferences: [], customPreferences: '', pantry: '', preset: '' }, plan: [], shoppingList: [], pantryItems: [], dislikedRecipes: [], favorites: [], checkedItems: [], weekConsumed: false, weekPantrySnapshot: [], activeTab: 'plan' };
   }
 }
 
 const state = readSavedState();
 let apiKey = localStorage.getItem('kuechenplaner-groq-key') || '';
-let photos = [];
 let toastTimer;
 const $ = selector => document.querySelector(selector);
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const money = value => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(value) || 0);
+
+function normalizeIngredientName(name) {
+  const normalized = String(name).trim().toLocaleLowerCase('de-DE').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, ' ');
+  const aliases = { eier: 'ei', kartoffeln: 'kartoffel', tomaten: 'tomate', zwiebeln: 'zwiebel', karotten: 'karotte', moehren: 'moehre', champignons: 'champignon', aepfel: 'apfel', bananen: 'banane' };
+  return aliases[normalized] || normalized;
+}
+
+function getUnitInfo(unit) {
+  const normalized = String(unit || '').trim().toLocaleLowerCase('de-DE').replace(/\./g, '');
+  const units = {
+    g: ['mass', 1, 'g'], gramm: ['mass', 1, 'g'], gram: ['mass', 1, 'g'],
+    kg: ['mass', 1000, 'g'], kilogramm: ['mass', 1000, 'g'],
+    ml: ['volume', 1, 'ml'], milliliter: ['volume', 1, 'ml'],
+    l: ['volume', 1000, 'ml'], liter: ['volume', 1000, 'ml'],
+    stueck: ['count', 1, 'Stück'], st: ['count', 1, 'Stück'], stk: ['count', 1, 'Stück'], stück: ['count', 1, 'Stück'], ei: ['count', 1, 'Stück'], eier: ['count', 1, 'Stück'],
+    packung: ['packung', 1, 'Packung'], pack: ['packung', 1, 'Packung'], dose: ['dose', 1, 'Dose'], dosen: ['dose', 1, 'Dose'],
+    el: ['el', 1, 'EL'], essloeffel: ['el', 1, 'EL'], tl: ['tl', 1, 'TL'], teeloeffel: ['tl', 1, 'TL']
+  };
+  return units[normalized] || [normalized || 'unitless', 1, normalized];
+}
+
+function parseQuantity(amount, unit = '') {
+  const match = String(amount ?? '').trim().match(/^(\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?)\s*(.*)$/);
+  if (!match) return null;
+  const value = match[1].includes('/')
+    ? Number(match[1].split('/')[0]) / Number(match[1].split('/')[1])
+    : Number(match[1].replace(',', '.'));
+  if (!Number.isFinite(value)) return null;
+  const parsedUnit = match[2].trim() || String(unit || '').trim();
+  const [dimension, factor, displayUnit] = getUnitInfo(parsedUnit);
+  return { value, dimension, factor, baseUnit: displayUnit, unit: parsedUnit || displayUnit };
+}
+
+function formatQuantity(value, unit, factor = getUnitInfo(unit)[1]) {
+  const display = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(value / factor);
+  return [display, unit].filter(Boolean).join(' ');
+}
+
+function getItemKey(name, department) {
+  return `${normalizeIngredientName(name)}|${department}`;
+}
 
 function persist() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({
     settings: state.settings,
     ...(state.plan.length ? { plan: state.plan } : {}),
     ...(state.shoppingList.length ? { shoppingList: state.shoppingList } : {}),
+    ...(state.pantryItems.length ? { pantryItems: state.pantryItems } : {}),
+    ...(state.dislikedRecipes.length ? { dislikedRecipes: state.dislikedRecipes } : {}),
     favorites: state.favorites,
-    ...(state.checkedItems.length ? { checkedItems: state.checkedItems } : {})
+    ...(state.checkedItems.length ? { checkedItems: state.checkedItems } : {}),
+    ...(state.weekConsumed ? { weekConsumed: state.weekConsumed, weekPantrySnapshot: state.weekPantrySnapshot } : {})
   }));
 }
 
@@ -82,17 +129,18 @@ function clearPlanNotice() {
 }
 
 function initializeSettings() {
-  const { people, days, budget, store, equipment, preferences, customPreferences, pantry, preset } = state.settings;
+  const { people, days, budget, store, equipment, preferences, customPreferences, preset } = state.settings;
   $('#people').value = Math.max(1, Math.min(8, Number(people) || 2));
   $('#days').value = Number(days) === 7 ? '7' : '5';
   $('#budget').value = Math.max(30, Math.min(200, Number(budget) || 80));
   $('#budget-range').value = $('#budget').value;
   $('#store').value = store;
   $('#preferences').value = customPreferences;
-  $('#pantry').value = pantry;
   EQUIPMENT.forEach(item => document.querySelector(`[data-equipment="${CSS.escape(item)}"]`)?.classList.toggle('selected', equipment.includes(item)));
   document.querySelectorAll('[data-preference]').forEach(button => button.classList.toggle('selected', preferences.includes(button.dataset.preference)));
   document.querySelectorAll('[data-preset]').forEach(button => button.classList.toggle('selected', button.dataset.preset === preset));
+  renderPantryItems();
+  renderDislikedRecipes();
   clearPlanNotice();
 }
 
@@ -102,7 +150,6 @@ function saveSettingsFromForm() {
   state.settings.budget = Math.max(30, Math.min(200, Number($('#budget').value) || 80));
   state.settings.store = $('#store').value;
   state.settings.customPreferences = $('#preferences').value.trim();
-  state.settings.pantry = $('#pantry').value.trim();
   state.settings.equipment = [...document.querySelectorAll('.equipment.selected')].map(button => button.dataset.equipment);
   state.settings.preferences = [...document.querySelectorAll('.chip.selected')].map(button => button.dataset.preference);
   persist();
@@ -135,7 +182,7 @@ function renderPlan() {
       <button class="heart-button" data-favorite="${escapeHTML(meal.id)}" type="button" aria-label="${favorite ? 'Favorit entfernen' : 'Als Favorit speichern'}">${favorite ? '❤️' : '♡'}</button></div>
       <div class="meal-meta"><span class="meta-pill">⏱ ${escapeHTML(meal.prepMinutes || '?')} Min.</span><span class="meta-pill">🍳 ${escapeHTML(meal.device || 'Küche')}</span><span class="meta-pill cost">${money(meal.cost)}</span></div>
       ${meal.device === 'Cosori Dual TwinFry (Airfryer)' && meal.airfryer ? `<div class="airfryer-box">${escapeHTML(formatAirfryer(meal.airfryer))}</div>` : ''}
-      <div class="meal-actions"><button class="meal-action" data-recipe="${escapeHTML(meal.id)}" type="button">Rezept ansehen →</button><button class="meal-action swap" data-swap="${escapeHTML(meal.id)}" type="button">Gericht tauschen 🔄</button></div>
+      <div class="meal-actions"><button class="meal-action" data-recipe="${escapeHTML(meal.id)}" type="button">Rezept ansehen →</button><button class="meal-action swap" data-swap="${escapeHTML(meal.id)}" type="button">Gericht tauschen 🔄</button><button class="meal-action dislike" data-dislike="${escapeHTML(meal.id)}" type="button">👎 Nie wieder</button></div>
     </article>`;
   }).join('');
 }
@@ -145,6 +192,8 @@ function clearPlan() {
   state.plan = [];
   state.shoppingList = [];
   state.checkedItems = [];
+  state.weekConsumed = false;
+  state.weekPantrySnapshot = [];
   persist();
   renderPlan();
   renderShoppingList();
@@ -152,42 +201,169 @@ function clearPlan() {
   notify('Wochenplan und Einkaufsliste wurden gelöscht.');
 }
 
+function renderPantryItems() {
+  const list = $('#pantry-items');
+  if (!state.pantryItems.length) {
+    list.innerHTML = '<p class="helper">Noch keine Vorräte eingetragen.</p>';
+    return;
+  }
+  list.innerHTML = state.pantryItems.map(item => `<div class="managed-item"><span>${escapeHTML(new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(Number(item.quantity)))} ${escapeHTML(item.unit)} ${escapeHTML(item.name)}</span><button class="text-button" data-remove-pantry="${escapeHTML(item.id)}" type="button" aria-label="${escapeHTML(item.name)} aus dem Vorrat entfernen">Entfernen</button></div>`).join('');
+}
+
+function renderDislikedRecipes() {
+  const list = $('#disliked-recipes');
+  if (!state.dislikedRecipes.length) {
+    list.innerHTML = '<p class="helper">Noch keine Gerichte gesperrt.</p>';
+    return;
+  }
+  list.innerHTML = state.dislikedRecipes.map((name, index) => `<div class="managed-item"><span>${escapeHTML(name)}</span><button class="text-button" data-remove-disliked="${index}" type="button">Freigeben</button></div>`).join('');
+}
+
+function addPantryItem() {
+  const name = $('#pantry-item-name').value.trim();
+  const quantity = Number($('#pantry-item-quantity').value);
+  const unit = $('#pantry-item-unit').value.trim();
+  if (!name || !Number.isFinite(quantity) || quantity <= 0 || !unit) {
+    showPlanNotice('Bitte trage Vorrat, eine Menge größer als 0 und eine Einheit ein.');
+    return;
+  }
+  state.pantryItems.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name, quantity, unit });
+  persist();
+  renderPantryItems();
+  $('#pantry-item-name').value = '';
+  $('#pantry-item-quantity').value = '';
+  $('#pantry-item-unit').value = '';
+  $('#pantry-item-name').focus();
+  if (state.plan.length) renderShoppingList();
+}
+
+function removePantryItem(id) {
+  state.pantryItems = state.pantryItems.filter(item => item.id !== id);
+  persist();
+  renderPantryItems();
+  if (state.plan.length) renderShoppingList();
+}
+
+function removeDislikedRecipe(index) {
+  state.dislikedRecipes.splice(index, 1);
+  persist();
+  renderDislikedRecipes();
+}
+
+function dislikeRecipe(id) {
+  const meal = state.plan.find(item => item.id === id);
+  if (!meal) return;
+  const normalizedTitle = meal.title.trim().toLocaleLowerCase('de-DE');
+  if (!state.dislikedRecipes.some(title => title.trim().toLocaleLowerCase('de-DE') === normalizedTitle)) {
+    state.dislikedRecipes.push(meal.title);
+  }
+  persist();
+  renderDislikedRecipes();
+  notify(state.weekConsumed
+    ? `„${meal.title}“ ist für künftige Planungen gesperrt. Die bereits verbuchte Woche bleibt unverändert.`
+    : `„${meal.title}“ wurde dauerhaft gesperrt.`);
+  if (state.weekConsumed) return;
+  if (window.confirm(`„${meal.title}“ wurde gesperrt. Möchtest du es jetzt durch ein neues Gericht ersetzen?`)) {
+    requestPlan({ swapId: meal.id });
+  }
+}
+
+function recordWeekConsumption() {
+  if (state.weekConsumed || !state.plan.length) return;
+  const usages = new Map();
+  getShoppingData().groups.flatMap(group => group.items).forEach(item => {
+    item.stockUsage.forEach(usage => {
+      const key = `${usage.name}|${usage.dimension}`;
+      usages.set(key, (usages.get(key) || 0) + usage.amountBase);
+    });
+  });
+  state.weekPantrySnapshot = state.pantryItems.map(item => ({ ...item }));
+  state.pantryItems.forEach(item => {
+    const quantity = parseQuantity(item.quantity, item.unit);
+    if (!quantity) return;
+    const key = `${normalizeIngredientName(item.name)}|${quantity.dimension}`;
+    const used = Math.min(quantity.value * quantity.factor, usages.get(key) || 0);
+    if (!used) return;
+    item.quantity = Math.max(0, Math.round((quantity.value - used / quantity.factor) * 100) / 100);
+    usages.set(key, Math.max(0, (usages.get(key) || 0) - used));
+  });
+  state.pantryItems = state.pantryItems.filter(item => item.quantity > 0);
+  state.weekConsumed = true;
+  persist();
+  renderPantryItems();
+  renderShoppingList();
+  notify('Woche verbucht. Dein Vorrat ist für die nächste Woche aktualisiert.');
+}
+
 function getShoppingData() {
   const items = new Map();
-  const pantryUsed = new Set();
-  state.plan.forEach(meal => {
-    (meal.pantryUsed || []).forEach(item => pantryUsed.add(String(item).trim()));
+  state.plan.flatMap(meal => meal.ingredients || []).forEach(ingredient => {
+    const name = String(ingredient.name || '').trim();
+    if (!name) return;
+    const department = DEPARTMENTS.includes(ingredient.department) ? ingredient.department : 'Vorrat & Trockensortiment';
+    const key = normalizeIngredientName(name);
+    if (!items.has(key)) items.set(key, { name, department, buckets: new Map(), unknownAmounts: [] });
+    const item = items.get(key);
+    const quantity = parseQuantity(ingredient.amount, ingredient.unit);
+    if (!quantity) {
+      const label = [ingredient.amount, ingredient.unit].filter(Boolean).join(' ').trim();
+      if (label && !item.unknownAmounts.includes(label)) item.unknownAmounts.push(label);
+      return;
+    }
+    const bucket = item.buckets.get(quantity.dimension) || {
+      requiredBase: 0,
+      unit: quantity.unit,
+      factor: quantity.factor,
+      baseUnit: quantity.baseUnit
+    };
+    bucket.requiredBase += quantity.value * quantity.factor;
+    item.buckets.set(quantity.dimension, bucket);
   });
-  const ingredients = state.shoppingList.length
-    ? state.shoppingList
-    : state.plan.flatMap(meal => meal.ingredients || []);
-  ingredients.forEach(ingredient => {
-      const name = String(ingredient.name || '').trim();
-      if (!name) return;
-      const department = DEPARTMENTS.includes(ingredient.department) ? ingredient.department : 'Vorrat & Trockensortiment';
-      const key = `${name.toLocaleLowerCase('de-DE')}|${department}`;
-      const amount = String(ingredient.amount ?? '').trim();
-      const unit = String(ingredient.unit ?? '').trim();
-      const formattedAmount = [amount, unit].filter(Boolean).join(' ');
-      if (items.has(key)) {
-        const existing = items.get(key);
-        const quantity = amount.match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/);
-        const existingQuantity = existing.amounts.length === 1
-          ? existing.amounts[0].match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/)
-          : null;
-        const quantityUnit = [quantity?.[2], unit].filter(Boolean).join(' ').trim();
-        if (quantity && existingQuantity && quantityUnit === existingQuantity[2].trim()) {
-          const sum = Number(quantity[1].replace(',', '.')) + Number(existingQuantity[1].replace(',', '.'));
-          existing.amounts[0] = `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(sum)} ${quantityUnit}`.trim();
-        } else if (formattedAmount && !existing.amounts.includes(formattedAmount)) existing.amounts.push(formattedAmount);
-      } else {
-        items.set(key, { name, department, amounts: formattedAmount ? [formattedAmount] : [] });
-      }
+
+  const pantryItems = state.weekConsumed ? state.weekPantrySnapshot : state.pantryItems;
+  const stockByNameAndDimension = new Map();
+  pantryItems.forEach(stock => {
+    const quantity = parseQuantity(stock.quantity, stock.unit);
+    if (!quantity) return;
+    const key = `${normalizeIngredientName(stock.name)}|${quantity.dimension}`;
+    stockByNameAndDimension.set(key, (stockByNameAndDimension.get(key) || 0) + quantity.value * quantity.factor);
   });
-  const used = [...pantryUsed];
+
+  const preparedItems = [...items.values()].map(item => {
+    const requirements = [...item.buckets.entries()].map(([dimension, bucket]) => {
+      const stockKey = `${normalizeIngredientName(item.name)}|${dimension}`;
+      const availableBase = stockByNameAndDimension.get(stockKey) || 0;
+      const usedBase = Math.min(availableBase, bucket.requiredBase);
+      stockByNameAndDimension.set(stockKey, availableBase - usedBase);
+      return { dimension, ...bucket, availableBase, usedBase, missingBase: bucket.requiredBase - usedBase };
+    });
+    const amounts = requirements
+      .filter(requirement => requirement.missingBase > 0.000001)
+      .map(requirement => formatQuantity(requirement.missingBase, requirement.unit, requirement.factor));
+    amounts.push(...item.unknownAmounts);
+    const fullyInStock = requirements.length > 0 && !item.unknownAmounts.length && requirements.every(requirement => requirement.missingBase <= 0.000001);
+    const stockNotes = requirements.filter(requirement => requirement.usedBase > 0).map(requirement => {
+      const remaining = requirement.availableBase - requirement.usedBase;
+      return remaining > 0.000001
+        ? `${formatQuantity(requirement.usedBase, requirement.unit, requirement.factor)} vorrätig · Rest danach: ${formatQuantity(remaining, requirement.unit, requirement.factor)}`
+        : `${formatQuantity(requirement.usedBase, requirement.unit, requirement.factor)} vorrätig · wird aufgebraucht`;
+    });
+    return {
+      ...item,
+      key: getItemKey(item.name, item.department),
+      amounts,
+      fullyInStock,
+      stockNote: stockNotes.join(' · '),
+      stockUsage: requirements.filter(requirement => requirement.usedBase > 0).map(requirement => ({
+        name: normalizeIngredientName(item.name),
+        dimension: requirement.dimension,
+        amountBase: requirement.usedBase
+      }))
+    };
+  });
   return {
-    groups: DEPARTMENTS.map(department => ({ department, items: [...items.values()].filter(item => item.department === department) })).filter(group => group.items.length),
-    pantryUsed: used
+    groups: DEPARTMENTS.map(department => ({ department, items: preparedItems.filter(item => item.department === department) })).filter(group => group.items.length),
+    pantryUsed: []
   };
 }
 
@@ -243,19 +419,33 @@ function normalizePlanResponse(payload) {
 }
 
 function renderShoppingList() {
-  const { groups, pantryUsed } = getShoppingData();
+  const { groups } = getShoppingData();
   const list = $('#shopping-list');
+  $('#record-week').hidden = state.plan.length === 0;
+  $('#record-week').disabled = state.weekConsumed;
+  $('#record-week').textContent = state.weekConsumed ? 'Woche bereits verbucht' : 'Woche als eingekauft/verbraucht verbuchen';
   if (!state.plan.length) {
     list.innerHTML = '<div class="empty-state"><span>🥕</span>Deine Liste wartet auf deinen Wochenplan.<br>Erstelle zuerst einen Plan – den Rest erledigen wir.</div>';
     return;
   }
   const ordinary = groups.map(group => `<section class="shopping-group"><h3>${escapeHTML(group.department)}</h3>${group.items.map(item => {
-    const key = `${item.name.toLocaleLowerCase('de-DE')}|${item.department}`;
-    const checked = state.checkedItems.includes(key);
-    return `<label class="shopping-item ${checked ? 'checked' : ''}"><input class="check-touch" type="checkbox" data-shopping-check="${escapeHTML(key)}" ${checked ? 'checked' : ''}><span>${escapeHTML(item.name)}${item.amounts.length ? ` <small>· ${escapeHTML(item.amounts.join(' + '))}</small>` : ''}</span></label>`;
+    const checked = item.fullyInStock || state.checkedItems.includes(item.key);
+    const remaining = item.stockNote.match(/Rest danach: (.+)$/)?.[1];
+    const note = item.fullyInStock
+      ? remaining ? `Noch vorrätig (Rest danach: ${remaining})` : 'Noch vorrätig (wird aufgebraucht)'
+      : item.stockNote;
+    return `<label class="shopping-item ${checked ? 'checked' : ''} ${item.fullyInStock ? 'in-stock' : ''}"><input class="check-touch" type="checkbox" data-shopping-check="${escapeHTML(item.key)}" ${checked ? 'checked' : ''} ${item.fullyInStock ? 'disabled' : ''}><span>${escapeHTML(item.name)}${item.amounts.length ? ` <small>· ${escapeHTML(item.amounts.join(' + '))}</small>` : ''}${note ? `<small class="stock-note"> · ${escapeHTML(note)}</small>` : ''}</span></label>`;
   }).join('')}</section>`).join('');
-  const pantry = pantryUsed.length ? `<section class="shopping-group"><h3>✅ Bereits im Vorrat / Kühlschrank erkannt</h3>${pantryUsed.map(item => `<div class="shopping-item"><span>${escapeHTML(item)}</span></div>`).join('')}</section>` : '';
-  list.innerHTML = (ordinary || '<div class="empty-state">Für deinen Plan sind keine Einkaufszutaten eingetragen.</div>') + pantry;
+  list.innerHTML = ordinary || '<div class="empty-state">Für deinen Plan sind keine Einkaufszutaten eingetragen.</div>';
+}
+
+function getPurchasableGroups(groups = getShoppingData().groups) {
+  return groups
+    .map(group => ({
+      ...group,
+      items: group.items.filter(item => !item.fullyInStock && !state.checkedItems.includes(item.key))
+    }))
+    .filter(group => group.items.length);
 }
 
 function renderFavorites() {
@@ -312,12 +502,14 @@ function buildPrompt({ swapId } = {}) {
   const otherMeals = targetMeal ? state.plan.filter(meal => meal.id !== targetMeal.id) : [];
   const isTwinFry = settings.equipment.includes('Cosori Dual TwinFry (Airfryer)');
   const prefs = [...settings.preferences, settings.customPreferences].filter(Boolean).join('; ') || 'Keine besonderen Vorlieben';
-  const pantry = [settings.pantry, ...(targetMeal ? otherMeals.flatMap(meal => meal.pantryUsed || []) : [])].filter(Boolean).join('; ') || 'Keine angegeben';
+  const blacklistGuidance = state.dislikedRecipes.length
+    ? `Diese Gerichte sind dauerhaft gesperrt und dürfen niemals vorgeschlagen werden: ${state.dislikedRecipes.join('; ')}.`
+    : 'Es gibt keine gesperrten Gerichte.';
   const storeGuidance = settings.store === 'Kaufland (Preis-Leistung & Vollsortiment)'
     ? 'Kalkuliere mit realistischen Kaufland-Preisen als Mix aus günstigen K-Classic-Eigenmarken und Frischetheke sowie Obst- und Gemüseabteilung. Gliedere die Einkaufsliste passend zu den typischen Kaufland-Abteilungen: Obst & Gemüse, Kühlregal & Milchprodukte, Fleisch & Fisch, Vorrat & Trockensortiment sowie Gewürze/Sonstiges; ordne jede Zutat der passendsten Abteilung zu.'
     : '';
   const prompt = `Plane deutsche Alltagsgerichte, die abwechslungsreich, gut nachkochbar und exakt für ${settings.people} Personen portioniert sind. Erlaubte Geräte: ${settings.equipment.join(', ') || 'Herd & Pfanne'}. Verwende pro Gericht genau ein erlaubtes Gerät, nenne es im Feld device und beschreibe in den Schritten ausschließlich dessen Zubereitung. Keine Alternativ-Zubereitungen oder Hinweise für andere Geräte. ${isTwinFry ? 'Nur wenn ein Gericht tatsächlich mit dem Cosori Dual TwinFry zubereitet wird, gib zwingend °C, Minuten, die konkrete Aufteilung in Zone 1 und Zone 2 mit Hauptkomponente/Beilage und Sync-Finish an ODER eine explizite 10L-Vollkammer ohne Trenner; ergänze einen Schüttel-/Wendehinweis.' : ''}
-Vorlieben/Ausschlüsse: ${prefs}. Vorräte (bevorzugt verbrauchen und nicht erneut einkaufen): ${pantry}. Preisniveau: ${settings.store}. ${storeGuidance} Geschätzter Lebensmitteleinkauf für den gesamten Plan muss innerhalb des reinen Essensbudgets von ${settings.budget} EUR bleiben; rechne realistisch mit Zutatenmengen und summiere die geschätzten Einkaufskosten. Ausgabe ausschließlich als valides JSON-Objekt mit {"days":[...]}. Jeder Tag enthält day, title, description, prepMinutes (Zahl), device, cost (geschätzter zusätzlicher Einkaufswert in EUR), ingredients (Array aus name, amount, unit, department), steps (Array von Strings), pantryUsed (Array bereits vorhandener tatsächlich eingesetzter Zutaten). department muss eine von ${DEPARTMENTS.join(', ')} sein. Mengen exakt für ${settings.people} Personen.`;
+Vorlieben/Ausschlüsse: ${prefs}. ${blacklistGuidance} Preisniveau: ${settings.store}. ${storeGuidance} Geschätzter Lebensmitteleinkauf für den gesamten Plan muss innerhalb des reinen Essensbudgets von ${settings.budget} EUR bleiben; rechne realistisch mit Zutatenmengen und summiere die geschätzten Einkaufskosten. Ausgabe ausschließlich als valides JSON-Objekt mit {"days":[...]}. Jeder Tag enthält day, title, description, prepMinutes (Zahl), device, cost (geschätzter zusätzlicher Einkaufswert in EUR), ingredients (Array aus name, amount, unit, department), steps (Array von Strings), pantryUsed (Array leer). department muss eine von ${DEPARTMENTS.join(', ')} sein. Mengen exakt für ${settings.people} Personen.`;
   if (targetMeal) {
     return `${prompt}\n\nErsetze ausschließlich dieses Gericht: Tag ${targetMeal.day}, bisher ${targetMeal.title}. Plane ein neues Gericht für diesen Tag. Die übrigen Gerichte und deren geschätzte Kosten bleiben unverändert: ${JSON.stringify(otherMeals.map(meal => ({ day: meal.day, title: meal.title, cost: meal.cost })))}. Verbleibendes Budget für das Ersatzgericht: höchstens ${Math.max(0, settings.budget - otherMeals.reduce((sum, meal) => sum + (Number(meal.cost) || 0), 0)).toFixed(2)} EUR. Antworte mit {"days":[{...genau ein neues Gericht...}]} .`;
   }
@@ -356,10 +548,7 @@ function normalizeMeal(raw, index, dayFallback) {
     cost: Math.max(0, Number(getField(source, ['cost', 'price', 'kosten', 'preis'])) || 0),
     ingredients,
     steps: Array.isArray(rawSteps) ? rawSteps.map(String) : typeof rawSteps === 'string' ? [rawSteps] : [],
-    pantryUsed: (() => {
-      const used = getField(source, ['pantryUsed', 'pantry_used', 'vorrat', 'bereitsVorhanden']);
-      return Array.isArray(used) ? used.map(String) : [];
-    })()
+    pantryUsed: []
   };
   if (meal.device === 'Cosori Dual TwinFry (Airfryer)') {
     const air = rawAirfryer && typeof rawAirfryer === 'object' ? rawAirfryer : {};
@@ -396,6 +585,11 @@ function validatePlanResponse(days, swapId) {
   if (days.length !== wantedCount) {
     throw new Error(`Die KI lieferte ${days.length} statt ${wantedCount} Gerichte. Bitte versuche es erneut.`);
   }
+  const disliked = new Set(state.dislikedRecipes.map(title => title.trim().toLocaleLowerCase('de-DE')));
+  const blockedMeal = days.find(meal => disliked.has(meal.title.trim().toLocaleLowerCase('de-DE')));
+  if (blockedMeal) {
+    throw new Error(`Die KI hat das gesperrte Gericht „${blockedMeal.title}“ erneut vorgeschlagen.`);
+  }
   if (state.settings.equipment.includes('Cosori Dual TwinFry (Airfryer)')) {
     const missingSettings = days.findIndex(meal => meal.device === 'Cosori Dual TwinFry (Airfryer)' && (!meal?.airfryer || (!meal.airfryer.fullChamber && (!meal.airfryer.zone1 || !meal.airfryer.zone2))));
     if (missingSettings !== -1) {
@@ -421,6 +615,10 @@ async function requestPlan({ swapId } = {}) {
     showPlanNotice('Bitte wähle mindestens ein Küchengerät aus.');
     return;
   }
+  if (swapId && state.weekConsumed) {
+    showPlanNotice('Diese Woche wurde bereits verbucht. Erstelle einen neuen Wochenplan, bevor du ein Gericht tauschst.');
+    return;
+  }
   const submitButton = $('#generate');
   const swapButton = swapId ? document.querySelector(`[data-swap="${CSS.escape(swapId)}"]`) : null;
   if (swapButton) { swapButton.disabled = true; swapButton.textContent = 'Wird geplant …'; }
@@ -440,7 +638,9 @@ async function requestPlan({ swapId } = {}) {
       state.shoppingList = [];
     } else {
       state.plan = meals;
-      state.shoppingList = result.shoppingList;
+      state.shoppingList = [];
+      state.weekConsumed = false;
+      state.weekPantrySnapshot = [];
     }
     state.checkedItems = [];
     persist();
@@ -458,25 +658,18 @@ async function requestPlan({ swapId } = {}) {
 }
 
 async function callGroq({ swapId } = {}) {
-  const hasImages = photos.length > 0;
-  const models = hasImages
-    ? ['meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct']
-    : ['openai/gpt-oss-120b'];
-  const userContent = [{ type: 'text', text: buildPrompt({ swapId }) }];
-  if (hasImages) photos.forEach(photo => userContent.push({ type: 'image_url', image_url: { url: photo.dataUrl } }));
-  let lastError;
-  for (const model of models) {
-    try {
+  const model = 'openai/gpt-oss-120b';
+  try {
       const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model, temperature: 0.65, max_tokens: 8192,
           ...(model === 'openai/gpt-oss-120b' ? { reasoning_effort: 'low' } : {}),
-          ...(hasImages ? {} : { response_format: { type: 'json_object' } }),
+          response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: 'Du bist eine präzise deutschsprachige Küchenplanungs-KI. Verwende ausschließlich die vom Nutzer ausgewählten Küchengeräte. Jedes Gericht muss genau ein ausgewähltes Gerät verwenden und dieses im Feld device nennen. Beschreibe in den Zubereitungsschritten ausschließlich die Zubereitung mit diesem einen Gerät; hänge keine alternativen Zubereitungshinweise für Mikrowelle, Backofen, Topf oder andere Geräte an. Antworte ausschließlich mit einem validen JSON-Objekt im Format JSON und halte alle Budget-, Mengen- und Geräteanforderungen ein. Formuliere Zutaten und Zubereitungsschritte praxisnah, klar und kompakt: kurze, präzise Sätze ohne unnötige Fülltexte.' },
-            { role: 'user', content: hasImages ? userContent : buildPrompt({ swapId }) }
+            { role: 'user', content: buildPrompt({ swapId }) }
           ]
         })
       });
@@ -507,40 +700,9 @@ async function callGroq({ swapId } = {}) {
         throw new Error(`Groq-Antwort konnte nicht als JSON ausgewertet werden: ${error.message}`);
       }
       return normalizePlanResponse(parsed);
-    } catch (error) {
-      lastError = error;
-      if (!hasImages || model === models[models.length - 1]) throw error;
-      console.warn('Das erste Vision-Modell war nicht verfügbar; versuche das alternative Modell.', error);
-    }
+  } catch (error) {
+    throw error;
   }
-  throw lastError || new Error('Die Groq-Anfrage ist fehlgeschlagen.');
-}
-
-function toBase64(imageFile) {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    const objectUrl = URL.createObjectURL(imageFile);
-    image.onload = () => {
-      try {
-        const scale = Math.min(1, 1024 / Math.max(image.naturalWidth, image.naturalHeight));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('Die Bildverarbeitung ist in diesem Browser nicht verfügbar.');
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-        resolve({ name: imageFile.name, dataUrl, preview: dataUrl });
-      } catch (error) { reject(error); }
-      finally { URL.revokeObjectURL(objectUrl); }
-    };
-    image.onerror = () => { URL.revokeObjectURL(objectUrl); reject(new Error(`Das Bild „${imageFile.name}“ konnte nicht gelesen werden.`)); };
-    image.src = objectUrl;
-  });
-}
-
-function renderPhotos() {
-  $('#photo-list').innerHTML = photos.map((photo, index) => `<span class="photo-chip"><img class="photo-preview" src="${photo.preview}" alt="${escapeHTML(photo.name)}"><button class="photo-remove" type="button" data-remove-photo="${index}" aria-label="Foto entfernen">×</button></span>`).join('');
 }
 
 function toggleKey() {
@@ -564,7 +726,7 @@ async function copyText(text) {
 }
 
 function getWhatsAppText() {
-  const { groups, pantryUsed } = getShoppingData();
+  const groups = getPurchasableGroups();
   const lines = ['🛒 *Meine Einkaufsliste*'];
   groups.forEach(group => {
     lines.push('', `*${group.department}*`);
@@ -573,7 +735,6 @@ function getWhatsAppText() {
       lines.push(`☐ ${item.name}${amount}`);
     });
   });
-  if (pantryUsed.length) lines.push('', '*Schon im Vorrat / Kühlschrank*', ...pantryUsed.map(item => `✓ ${item}`));
   return lines.join('\n');
 }
 
@@ -609,7 +770,7 @@ function exportPDF({ shoppingOnly = false } = {}) {
       y += 6;
       doc.setFont('helvetica', 'normal');
       y += addText(`${meal.prepMinutes} Min. · ${meal.device} · ${money(meal.cost)}`, 15, y, pageWidth - 30) + 2;
-      if (meal.airfryer) y += addText(formatAirfryer(meal.airfryer), 15, y, pageWidth - 30) + 2;
+      if (meal.device === 'Cosori Dual TwinFry (Airfryer)' && meal.airfryer) y += addText(formatAirfryer(meal.airfryer), 15, y, pageWidth - 30) + 2;
       y += addText(`Zutaten: ${(meal.ingredients || []).map(item => [item.amount, item.unit, item.name].filter(Boolean).join(' ')).join(', ')}`, 15, y, pageWidth - 30) + 2;
       y += addText(`Zubereitung: ${(meal.steps || []).join(' ')}`, 15, y, pageWidth - 30) + 5;
     });
@@ -618,7 +779,12 @@ function exportPDF({ shoppingOnly = false } = {}) {
     doc.text('Einkaufsliste', 15, y);
     y += 7;
   }
-  const { groups, pantryUsed } = getShoppingData();
+  const groups = getPurchasableGroups();
+  if (!groups.length) {
+    if (y > 275) { doc.addPage(); y = 18; }
+    doc.setFont('helvetica', 'normal');
+    y += addText('Alles ist vorrätig oder bereits abgehakt – es sind keine Einkäufe nötig.', 15, y, pageWidth - 30);
+  }
   groups.forEach(group => {
     if (y > 275) { doc.addPage(); y = 18; }
     doc.setFont('helvetica', 'bold');
@@ -632,18 +798,14 @@ function exportPDF({ shoppingOnly = false } = {}) {
     });
     y += 3;
   });
-  if (pantryUsed.length) {
-    if (y > 275) { doc.addPage(); y = 18; }
-    doc.setFont('helvetica', 'bold');
-    doc.text('Bereits im Vorrat / Kühlschrank erkannt', 15, y);
-    y += 6;
-    doc.setFont('helvetica', 'normal');
-    y += addText(pantryUsed.join(', '), 18, y, pageWidth - 33);
-  }
   doc.save(shoppingOnly ? 'einkaufsliste.pdf' : 'mein-wochenplan.pdf');
 }
 
 function addFavoriteToPlan(id) {
+  if (state.weekConsumed) {
+    showPlanNotice('Diese Woche wurde bereits verbucht. Lösche den Plan oder erstelle eine neue Woche, bevor du ein Lieblingsgericht ergänzt.');
+    return;
+  }
   const meal = state.favorites.find(item => item.id === id);
   if (!meal) return;
   if (state.plan.length >= state.settings.days) {
@@ -663,13 +825,13 @@ function addFavoriteToPlan(id) {
 }
 
 function exportRecipeText() {
-  const { groups } = getShoppingData();
+  const groups = getPurchasableGroups();
   if (!state.plan.length) {
     showPlanNotice('Erstelle zuerst einen Wochenplan, damit deine Einkaufsliste gefüllt wird.');
     return;
   }
   if (!groups.length) {
-    showPlanNotice('Dein Wochenplan enthält keine Zutaten für die Einkaufsliste.');
+    showPlanNotice('Alles ist vorrätig oder bereits abgehakt – es gibt nichts zu kaufen.');
     return;
   }
   copyText(getWhatsAppText()).then(() => notify('Einkaufsliste wurde kopiert – füge sie in WhatsApp ein.')).catch(error => showPlanNotice(error.message));
@@ -740,7 +902,15 @@ function setupEvents() {
     input.value = Math.max(Number(input.min), Math.min(Number(input.max), Number(input.value) + Number(button.dataset.delta)));
     saveSettingsFromForm();
   }));
-  ['people', 'days', 'store', 'preferences', 'pantry'].forEach(id => $(`#${id}`).addEventListener('change', saveSettingsFromForm));
+  ['people', 'days', 'store', 'preferences'].forEach(id => $(`#${id}`).addEventListener('change', saveSettingsFromForm));
+  $('#add-pantry-item').addEventListener('click', addPantryItem);
+  document.querySelectorAll('.pantry-entry input').forEach(input => input.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addPantryItem();
+    }
+  }));
+  $('#record-week').addEventListener('click', recordWeekConsumption);
   $('#budget').addEventListener('input', () => {
     $('#budget').value = Math.max(30, Math.min(200, Number($('#budget').value) || 30));
     $('#budget-range').value = $('#budget').value;
@@ -758,21 +928,15 @@ function setupEvents() {
   });
   $('#regenerate').addEventListener('click', () => requestPlan());
   document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => selectTab(button.dataset.tab)));
-  $('#pantry-photos').addEventListener('change', async event => {
-    const selected = [...event.target.files];
-    if (photos.length + selected.length > 3) showPlanNotice('Du kannst insgesamt höchstens 3 Fotos anhängen.');
-    const remaining = Math.max(0, 3 - photos.length);
-    try {
-      for (const file of selected.slice(0, remaining)) photos.push(await toBase64(file));
-      renderPhotos();
-    } catch (error) {
-      console.error('Foto konnte nicht verarbeitet werden.', error);
-      showPlanNotice(error.message);
-    } finally { event.target.value = ''; }
-  });
 
   document.body.addEventListener('click', event => {
     if (event.target.closest('[data-clear-plan]')) { clearPlan(); return; }
+    const removePantry = event.target.closest('[data-remove-pantry]');
+    if (removePantry) { removePantryItem(removePantry.dataset.removePantry); return; }
+    const removeDisliked = event.target.closest('[data-remove-disliked]');
+    if (removeDisliked) { removeDislikedRecipe(Number(removeDisliked.dataset.removeDisliked)); return; }
+    const dislike = event.target.closest('[data-dislike]');
+    if (dislike) { dislikeRecipe(dislike.dataset.dislike); return; }
     if (event.target.closest('#pdf-export')) { exportPDF(); return; }
     if (event.target.closest('#shopping-pdf')) { exportPDF({ shoppingOnly: true }); return; }
     if (event.target.closest('#whatsapp-export')) { exportRecipeText(); return; }
@@ -786,8 +950,6 @@ function setupEvents() {
     if (swap) { requestPlan({ swapId: swap.dataset.swap }); return; }
     const add = event.target.closest('[data-add-favorite]');
     if (add) { addFavoriteToPlan(add.dataset.addFavorite); return; }
-    const removePhoto = event.target.closest('[data-remove-photo]');
-    if (removePhoto) { photos.splice(Number(removePhoto.dataset.removePhoto), 1); renderPhotos(); }
   });
   document.body.addEventListener('keydown', event => {
     const card = event.target.closest('[data-meal-card]');

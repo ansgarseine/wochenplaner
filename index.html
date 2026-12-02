@@ -99,15 +99,21 @@
           </section>
 
           <section class="card pantry-card">
-            <div class="section-heading"><div><p class="eyebrow">RESTE RETTEN, GELD SPAREN</p><h2>Was wartet schon im Kühlschrank?</h2><p class="helper">Wir planen zuerst mit dem, was du bereits hast.</p></div><span class="heading-emoji">🧺</span></div>
-            <label class="sr-only" for="pantry">Zutaten im Kühlschrank oder Vorratsschrank</label>
-            <textarea id="pantry" name="pantry" rows="3" placeholder="Zum Beispiel: 4 Karotten, eine halbe Packung Feta, Reis …"></textarea>
-            <div class="photo-row">
-              <label class="photo-button" for="pantry-photos">📷 Foto vom Kühlschrank / Vorratsschrank aufnehmen</label>
-              <input id="pantry-photos" type="file" accept="image/*" multiple>
-              <span class="photo-hint">Bis zu 3 Bilder · bleiben auf deinem Gerät</span>
+            <div class="section-heading"><div><p class="eyebrow">RESTE VERWALTEN</p><h2>Mein Vorrat / Restmengen</h2><p class="helper">Wird nur mit der Einkaufsliste verrechnet und schränkt die Rezeptauswahl nicht ein.</p></div><span class="heading-emoji">🧺</span></div>
+            <div class="pantry-entry">
+              <label class="sr-only" for="pantry-item-name">Lebensmittel</label>
+              <input id="pantry-item-name" type="text" placeholder="Lebensmittel, z. B. Eier">
+              <label class="sr-only" for="pantry-item-quantity">Menge</label>
+              <input id="pantry-item-quantity" type="number" min="0.01" step="any" placeholder="Menge">
+              <label class="sr-only" for="pantry-item-unit">Einheit</label>
+              <input id="pantry-item-unit" type="text" placeholder="Einheit, z. B. Stück">
+              <button class="secondary-button" id="add-pantry-item" type="button">Vorrat hinzufügen</button>
             </div>
-            <div id="photo-list" class="photo-list" aria-live="polite"></div>
+            <div id="pantry-items" class="managed-list" aria-live="polite"></div>
+            <div class="disliked-manager">
+              <h3>Gesperrte Gerichte</h3>
+              <div id="disliked-recipes" class="managed-list" aria-live="polite"></div>
+            </div>
           </section>
 
           <div class="generate-wrap"><p class="privacy-note">🔒 Deine Angaben und dein API-Key bleiben in deinem Browser.</p><div id="plan-notice" class="plan-notice" role="alert" aria-live="assertive" hidden><p id="api-hint">Dafür brauchst du deinen Groq-API-Key. Tippe oben auf ⚙️, um ihn sicher auf diesem Gerät zu hinterlegen.</p><p id="plan-error" hidden></p><button class="plan-notice-close" id="plan-notice-close" type="button" aria-label="Hinweis schließen">×</button></div><button class="secondary-button full-button delete-plan-button" id="clear-plan-setup" data-clear-plan type="button" hidden>Wochenplan löschen</button><button class="primary-button generate-button" id="generate" type="submit"><span>✨</span> Meinen Wochenplan erstellen</button></div>
@@ -123,6 +129,10 @@
       <section class="tab-panel" id="panel-shopping" hidden>
         <div class="section-heading panel-heading"><div><p class="eyebrow">ALLES AUF EINEN BLICK</p><h2>Deine Einkaufsliste</h2><p class="helper">Tippe auf einen Kreis, um einen Artikel abzuhaken.</p></div><span class="heading-emoji">🛒</span></div>
         <div class="export-actions shopping-actions"><button class="secondary-button" id="whatsapp-export" type="button">💬 Für WhatsApp kopieren</button><button class="secondary-button" id="shopping-pdf" type="button">📄 Einkaufsliste als PDF</button></div>
+        <div class="shopping-tools">
+          <div class="pantry-summary"><strong>Mein Vorrat / Restmengen</strong><p class="helper">Nur die tatsächlich fehlenden Mengen stehen auf der Einkaufsliste.</p></div>
+          <button class="secondary-button" id="record-week" type="button" hidden>Woche als eingekauft/verbraucht verbuchen</button>
+        </div>
         <div id="shopping-list"></div>
       </section>
 
