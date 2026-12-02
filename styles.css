@@ -94,6 +94,11 @@ textarea::placeholder, input::placeholder { color: #a2aaa0; }
 .photo-chip { position: relative; }
 .photo-remove { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border: 0; border-radius: 50%; background: #3c463e; color: white; font-size: 14px; }
 .generate-wrap { padding: 16px 0 12px; text-align: center; }
+.plan-notice { position: relative; display: flex; align-items: flex-start; gap: 10px; max-width: 520px; margin: 0 auto 12px; padding: 12px 42px 12px 14px; border: 1px solid #e8aaa5; border-radius: 12px; background: #fff0ef; color: #842d28; text-align: left; font-size: 12px; line-height: 1.55; }
+.plan-notice[hidden] { display: none; }
+.plan-notice p { margin: 0; color: inherit; font-size: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.plan-notice-close { position: absolute; top: 7px; right: 8px; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 20px; line-height: 1; }
+.plan-notice-close:hover { background: #f9d9d6; }
 .primary-button { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 23px; border: 0; border-radius: 13px; background: var(--green); color: white; font-size: 13px; font-weight: 700; box-shadow: 0 8px 18px #2e6f4022; transition: .18s ease; }
 .primary-button:hover { background: var(--green-dark); transform: translateY(-1px); }
 .primary-button:disabled { opacity: .65; cursor: wait; transform: none; }

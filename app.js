@@ -30,13 +30,14 @@ function readSavedState() {
         preferences: [], customPreferences: '', pantry: '', preset: '', ...saved.settings
       },
       plan: Array.isArray(saved.plan) ? saved.plan : [],
+      shoppingList: Array.isArray(saved.shoppingList) ? saved.shoppingList : [],
       favorites: Array.isArray(saved.favorites) ? saved.favorites : [],
       checkedItems: Array.isArray(saved.checkedItems) ? saved.checkedItems : [],
       activeTab: 'plan'
     };
   } catch (error) {
     console.error('Gespeicherte Einstellungen konnten nicht gelesen werden.', error);
-    return { settings: { people: 2, days: 5, budget: 80, store: 'Discounter (Aldi/Lidl)', equipment: ['Herd & Pfanne'], preferences: [], customPreferences: '', pantry: '', preset: '' }, plan: [], favorites: [], checkedItems: [], activeTab: 'plan' };
+    return { settings: { people: 2, days: 5, budget: 80, store: 'Discounter (Aldi/Lidl)', equipment: ['Herd & Pfanne'], preferences: [], customPreferences: '', pantry: '', preset: '' }, plan: [], shoppingList: [], favorites: [], checkedItems: [], activeTab: 'plan' };
   }
 }
 
@@ -52,6 +53,7 @@ function persist() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({
     settings: state.settings,
     plan: state.plan,
+    shoppingList: state.shoppingList,
     favorites: state.favorites,
     checkedItems: state.checkedItems
   }));
@@ -63,6 +65,20 @@ function notify(message) {
   toast.classList.add('visible');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove('visible'), 3200);
+}
+
+function showPlanNotice(message) {
+  $('#api-hint').hidden = true;
+  $('#plan-error').textContent = message;
+  $('#plan-error').hidden = false;
+  $('#plan-notice').hidden = false;
+}
+
+function clearPlanNotice() {
+  $('#plan-error').textContent = '';
+  $('#plan-error').hidden = true;
+  $('#api-hint').hidden = Boolean(apiKey);
+  $('#plan-notice').hidden = Boolean(apiKey);
 }
 
 function initializeSettings() {
@@ -77,7 +93,7 @@ function initializeSettings() {
   EQUIPMENT.forEach(item => document.querySelector(`[data-equipment="${CSS.escape(item)}"]`)?.classList.toggle('selected', equipment.includes(item)));
   document.querySelectorAll('[data-preference]').forEach(button => button.classList.toggle('selected', preferences.includes(button.dataset.preference)));
   document.querySelectorAll('[data-preset]').forEach(button => button.classList.toggle('selected', button.dataset.preset === preset));
-  $('#api-hint').hidden = Boolean(apiKey);
+  clearPlanNotice();
 }
 
 function saveSettingsFromForm() {
@@ -123,7 +139,11 @@ function getShoppingData() {
   const pantryUsed = new Set();
   state.plan.forEach(meal => {
     (meal.pantryUsed || []).forEach(item => pantryUsed.add(String(item).trim()));
-    (meal.ingredients || []).forEach(ingredient => {
+  });
+  const ingredients = state.shoppingList.length
+    ? state.shoppingList
+    : state.plan.flatMap(meal => meal.ingredients || []);
+  ingredients.forEach(ingredient => {
       const name = String(ingredient.name || '').trim();
       if (!name) return;
       const department = DEPARTMENTS.includes(ingredient.department) ? ingredient.department : 'Vorrat & Trockensortiment';
@@ -145,13 +165,63 @@ function getShoppingData() {
       } else {
         items.set(key, { name, department, amounts: formattedAmount ? [formattedAmount] : [] });
       }
-    });
   });
   const used = [...pantryUsed];
   return {
     groups: DEPARTMENTS.map(department => ({ department, items: [...items.values()].filter(item => item.department === department) })).filter(group => group.items.length),
     pantryUsed: used
   };
+}
+
+function getField(source, names) {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return undefined;
+  const keys = new Map(Object.keys(source).map(key => [key.toLocaleLowerCase('de-DE'), key]));
+  for (const name of names) {
+    const key = keys.get(name.toLocaleLowerCase('de-DE'));
+    if (key !== undefined && source[key] !== null && source[key] !== '') return source[key];
+  }
+  return undefined;
+}
+
+function getArrayField(source, names) {
+  for (const name of names) {
+    const value = getField(source, [name]);
+    if (Array.isArray(value)) return value;
+  }
+  return undefined;
+}
+
+function normalizeShoppingList(value) {
+  let items = value;
+  if (!Array.isArray(items) && items && typeof items === 'object') {
+    items = getArrayField(items, ['items', 'products', 'groceries', 'einkaufsliste']);
+  }
+  if (!Array.isArray(items)) return [];
+  return items.map(item => {
+    if (typeof item === 'string') return { name: item.trim(), amount: '', unit: '', department: '' };
+    if (!item || typeof item !== 'object') return null;
+    return {
+      name: String(getField(item, ['name', 'item', 'ingredient', 'produkt', 'artikel', 'zutat', 'title']) || '').trim(),
+      amount: String(getField(item, ['amount', 'quantity', 'menge', 'qty']) ?? ''),
+      unit: String(getField(item, ['unit', 'einheit']) ?? ''),
+      department: String(getField(item, ['department', 'category', 'abteilung', 'kategorie']) || '')
+    };
+  }).filter(item => item?.name);
+}
+
+function normalizePlanResponse(payload) {
+  const dayFieldNames = ['days', 'plan', 'wochenplan', 'meals', 'rezepte', 'gerichte', 'recipes', 'tage'];
+  let days = Array.isArray(payload) ? payload : getArrayField(payload, dayFieldNames);
+  if (!days && payload && typeof payload === 'object') {
+    const nestedPlan = dayFieldNames.map(name => getField(payload, [name])).find(value => value && typeof value === 'object' && !Array.isArray(value));
+    days = getArrayField(nestedPlan, dayFieldNames);
+  }
+  if (!Array.isArray(days)) {
+    throw new Error(`Fehlendes Wochenplan-Feld. Erwartet wurde eines von: ${dayFieldNames.join(', ')}.`);
+  }
+  const shoppingFieldNames = ['shoppingList', 'shopping_list', 'einkaufsliste', 'groceries', 'shopping', 'einkauf'];
+  const shoppingList = getArrayField(payload, shoppingFieldNames);
+  return { days, shoppingList: normalizeShoppingList(shoppingList) };
 }
 
 function renderShoppingList() {
@@ -235,31 +305,61 @@ Vorlieben/Ausschlüsse: ${prefs}. Vorräte (bevorzugt verbrauchen und nicht erne
 
 function normalizeMeal(raw, index, dayFallback) {
   const source = raw && typeof raw === 'object' ? raw : {};
-  const day = String(source.day || dayFallback || `Tag ${index + 1}`);
+  const day = String(getField(source, ['day', 'tag', 'wochentag']) || dayFallback || `Tag ${index + 1}`);
+  const rawIngredients = getField(source, ['ingredients', 'zutaten', 'ingredientList']) || [];
+  const ingredients = Array.isArray(rawIngredients) ? rawIngredients.map(item => {
+    if (typeof item === 'string') return { name: item, amount: '', unit: '', department: 'Vorrat & Trockensortiment' };
+    return {
+      name: String(getField(item, ['name', 'ingredient', 'zutat', 'produkt']) || ''),
+      amount: String(getField(item, ['amount', 'quantity', 'menge', 'qty']) ?? ''),
+      unit: String(getField(item, ['unit', 'einheit']) ?? ''),
+      department: DEPARTMENTS.includes(getField(item, ['department', 'category', 'abteilung', 'kategorie']))
+        ? getField(item, ['department', 'category', 'abteilung', 'kategorie'])
+        : 'Vorrat & Trockensortiment'
+    };
+  }).filter(item => item.name) : [];
+  const rawSteps = getField(source, ['steps', 'instructions', 'zubereitung', 'schritte']) || [];
+  const rawAirfryer = getField(source, ['airfryer', 'airFryer', 'airfryerSettings', 'fryer']);
+  const rawZones = getField(source, ['zones', 'zonen']);
   const meal = {
     id: `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`,
-    day, title: String(source.title || 'Leckeres Alltagsgericht'),
-    description: String(source.description || ''),
-    prepMinutes: Math.max(1, Number(source.prepMinutes) || 30),
-    device: String(source.device || state.settings.equipment[0] || 'Herd & Pfanne'),
-    cost: Math.max(0, Number(source.cost) || 0),
-    ingredients: Array.isArray(source.ingredients) ? source.ingredients.map(item => ({
-      name: String(item.name || ''),
-      amount: String(item.amount ?? ''),
-      unit: String(item.unit ?? ''),
-      department: DEPARTMENTS.includes(item.department) ? item.department : 'Vorrat & Trockensortiment'
-    })).filter(item => item.name) : [],
-    steps: Array.isArray(source.steps) ? source.steps.map(String) : [],
-    pantryUsed: Array.isArray(source.pantryUsed) ? source.pantryUsed.map(String) : []
+    day, title: String(getField(source, ['title', 'name', 'gericht', 'rezept']) || 'Leckeres Alltagsgericht'),
+    description: String(getField(source, ['description', 'beschreibung']) || ''),
+    prepMinutes: Math.max(1, Number(getField(source, ['prepMinutes', 'minutes', 'time', 'dauer', 'zubereitungszeit'])) || 30),
+    device: String(getField(source, ['device', 'equipment', 'geraet', 'gerät']) || state.settings.equipment[0] || 'Herd & Pfanne'),
+    cost: Math.max(0, Number(getField(source, ['cost', 'price', 'kosten', 'preis'])) || 0),
+    ingredients,
+    steps: Array.isArray(rawSteps) ? rawSteps.map(String) : typeof rawSteps === 'string' ? [rawSteps] : [],
+    pantryUsed: (() => {
+      const used = getField(source, ['pantryUsed', 'pantry_used', 'vorrat', 'bereitsVorhanden']);
+      return Array.isArray(used) ? used.map(String) : [];
+    })()
   };
-  if (source.airfryer && typeof source.airfryer === 'object') {
-    const air = source.airfryer;
-    meal.airfryer = air.fullChamber ? {
-      fullChamber: true, temperatureC: Number(air.temperatureC) || 180, minutes: Number(air.minutes) || meal.prepMinutes, shake: String(air.shake || '')
+  if ((rawAirfryer && typeof rawAirfryer === 'object') || rawZones || state.settings.equipment.includes('Cosori Dual TwinFry (Airfryer)')) {
+    const air = rawAirfryer && typeof rawAirfryer === 'object' ? rawAirfryer : {};
+    const zones = Array.isArray(rawZones) ? rawZones : [];
+    const zone1 = getField(air, ['zone1', 'zone_1', 'zone 1']) || getField(rawZones, ['zone1', 'zone_1', 'zone 1']) || zones[0];
+    const zone2 = getField(air, ['zone2', 'zone_2', 'zone 2']) || getField(rawZones, ['zone2', 'zone_2', 'zone 2']) || zones[1];
+    const fullChamber = Boolean(getField(air, ['fullChamber', 'wholeChamber', 'vollkammer']));
+    const syncFinish = getField(air, ['syncFinish', 'sync_finish', 'synchronesEnde']);
+    const normalizeZone = (zone, itemsFallback) => {
+      const value = typeof zone === 'string' ? { items: zone } : zone || {};
+      return {
+        temperatureC: Number(getField(value, ['temperatureC', 'temperature', 'temperatur'])) || 180,
+        minutes: Number(getField(value, ['minutes', 'duration', 'dauer'])) || meal.prepMinutes,
+        items: String(getField(value, ['items', 'food', 'inhalt', 'gericht']) || itemsFallback)
+      };
+    };
+    meal.airfryer = fullChamber ? {
+      fullChamber: true,
+      temperatureC: Number(getField(air, ['temperatureC', 'temperature', 'temperatur'])) || 180,
+      minutes: Number(getField(air, ['minutes', 'duration', 'dauer'])) || meal.prepMinutes,
+      shake: String(getField(air, ['shake', 'turning', 'wenden']) || '')
     } : {
-      zone1: air.zone1 ? { temperatureC: Number(air.zone1.temperatureC) || 180, minutes: Number(air.zone1.minutes) || meal.prepMinutes, items: String(air.zone1.items || '') } : null,
-      zone2: air.zone2 ? { temperatureC: Number(air.zone2.temperatureC) || 180, minutes: Number(air.zone2.minutes) || meal.prepMinutes, items: String(air.zone2.items || '') } : null,
-      syncFinish: Boolean(air.syncFinish), shake: String(air.shake || '')
+      zone1: normalizeZone(zone1, 'Hauptkomponente'),
+      zone2: normalizeZone(zone2, 'Beilage'),
+      syncFinish: syncFinish === undefined ? true : Boolean(syncFinish),
+      shake: String(getField(air, ['shake', 'turning', 'wenden']) || '')
     };
   }
   return meal;
@@ -292,7 +392,7 @@ async function requestPlan({ swapId } = {}) {
     return;
   }
   if (!state.settings.equipment.length) {
-    notify('Bitte wähle mindestens ein Küchengerät aus.');
+    showPlanNotice('Bitte wähle mindestens ein Küchengerät aus.');
     return;
   }
   const submitButton = $('#generate');
@@ -301,18 +401,20 @@ async function requestPlan({ swapId } = {}) {
   else { submitButton.disabled = true; submitButton.innerHTML = '<span>⏳</span> Dein Plan wird zusammengestellt …'; }
   try {
     const result = await callGroq({ swapId });
-    const days = Array.isArray(result.days) ? result.days : [];
-    if (!days.length) throw new Error('Die KI hat keinen Wochenplan zurückgegeben. Bitte versuche es erneut.');
-    validatePlanResponse(days, swapId);
+    const days = result.days;
+    if (!days.length) throw new Error('Das Wochenplan-Feld ist vorhanden, enthält aber keine Gerichte.');
+    const meals = days.map((meal, index) => normalizeMeal(meal, index, `Tag ${index + 1}`));
+    validatePlanResponse(meals, swapId);
     if (swapId) {
-      const oldMeal = state.plan.find(meal => meal.id === swapId);
       const index = state.plan.findIndex(meal => meal.id === swapId);
       if (index >= 0) {
-        state.plan[index] = normalizeMeal(days[0], index, oldMeal?.day);
-        state.plan[index].day = oldMeal.day;
+        meals[0].day = state.plan[index].day;
+        state.plan[index] = meals[0];
       }
+      state.shoppingList = [];
     } else {
-      state.plan = days.slice(0, state.settings.days).map((meal, index) => normalizeMeal(meal, index, `Tag ${index + 1}`));
+      state.plan = meals;
+      state.shoppingList = result.shoppingList;
     }
     state.checkedItems = [];
     persist();
@@ -322,7 +424,7 @@ async function requestPlan({ swapId } = {}) {
     if (!swapId) $('#plan-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
     console.error('Der Wochenplan konnte nicht erstellt werden.', error);
-    notify(error.message || 'Der Wochenplan konnte nicht erstellt werden.');
+    showPlanNotice(error.message || String(error));
   } finally {
     if (swapButton) { swapButton.disabled = false; swapButton.textContent = 'Gericht tauschen 🔄'; }
     else { submitButton.disabled = false; submitButton.innerHTML = '<span>✨</span> Meinen Wochenplan erstellen'; }
@@ -343,19 +445,42 @@ async function callGroq({ swapId } = {}) {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model, temperature: 0.65, max_tokens: 7000,
+          model, temperature: 0.65, max_tokens: 4096,
+          ...(model === 'openai/gpt-oss-120b' ? { reasoning_effort: 'low' } : {}),
           ...(hasImages ? {} : { response_format: { type: 'json_object' } }),
           messages: [
-            { role: 'system', content: 'Du bist eine präzise deutschsprachige Küchenplanungs-KI. Antworte ausschließlich mit einem validen JSON-Objekt und halte alle Budget-, Mengen- und Geräteanforderungen ein.' },
+            { role: 'system', content: 'Du bist eine präzise deutschsprachige Küchenplanungs-KI. Antworte ausschließlich mit einem validen JSON-Objekt im Format JSON und halte alle Budget-, Mengen- und Geräteanforderungen ein.' },
             { role: 'user', content: hasImages ? userContent : buildPrompt({ swapId }) }
           ]
         })
       });
-      const payload = await response.json();
+      const responseText = await response.text();
+      let payload;
+      try {
+        payload = JSON.parse(responseText);
+      } catch (error) {
+        if (!response.ok) {
+          throw new Error(`Groq-Anfrage fehlgeschlagen (HTTP ${response.status}): ${responseText || error.message}`);
+        }
+        throw new Error(`Groq-Antwort ist kein gültiges JSON: ${error.message}`);
+      }
       if (!response.ok) throw new Error(payload.error?.message || `Groq-Anfrage fehlgeschlagen (HTTP ${response.status}).`);
-      const text = payload.choices?.[0]?.message?.content;
-      if (!text) throw new Error('Groq hat keine Rezeptdaten zurückgegeben.');
-      return JSON.parse(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
+      const choice = payload.choices?.[0];
+      if (choice?.finish_reason === 'length') {
+        throw new Error(`Groq-Antwort abgeschnitten (finish_reason: ${choice.finish_reason}).`);
+      }
+      const text = choice?.message?.content;
+      if (typeof text !== 'string' || !text.trim()) {
+        const reason = choice?.finish_reason ? ` finish_reason: ${choice.finish_reason}.` : '';
+        throw new Error(`Groq-Antwort enthält kein Feld choices[0].message.content.${reason}`);
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
+      } catch (error) {
+        throw new Error(`Groq-Antwort konnte nicht als JSON ausgewertet werden: ${error.message}`);
+      }
+      return normalizePlanResponse(parsed);
     } catch (error) {
       lastError = error;
       if (!hasImages || model === models[models.length - 1]) throw error;
@@ -428,7 +553,7 @@ function getWhatsAppText() {
 
 function exportPDF({ shoppingOnly = false } = {}) {
   if (!window.jspdf?.jsPDF) {
-    notify('PDF-Export ist offline nicht geladen. Verbinde dich kurz mit dem Internet und versuche es erneut.');
+    showPlanNotice('PDF-Export ist offline nicht geladen. Verbinde dich kurz mit dem Internet und versuche es erneut.');
     return;
   }
   const { jsPDF } = window.jspdf;
@@ -503,6 +628,7 @@ function addFavoriteToPlan(id) {
   } else {
     state.plan.push({ ...JSON.parse(JSON.stringify(meal)), id: `${Date.now()}-favorite`, day: `Tag ${state.plan.length + 1}` });
   }
+  state.shoppingList = [];
   persist();
   renderPlan();
   renderShoppingList();
@@ -513,29 +639,32 @@ function addFavoriteToPlan(id) {
 function exportRecipeText() {
   const { groups } = getShoppingData();
   if (!state.plan.length) {
-    notify('Erstelle zuerst einen Wochenplan, damit deine Einkaufsliste gefüllt wird.');
+    showPlanNotice('Erstelle zuerst einen Wochenplan, damit deine Einkaufsliste gefüllt wird.');
     return;
   }
   if (!groups.length) {
-    notify('Dein Wochenplan enthält keine Zutaten für die Einkaufsliste.');
+    showPlanNotice('Dein Wochenplan enthält keine Zutaten für die Einkaufsliste.');
     return;
   }
-  copyText(getWhatsAppText()).then(() => notify('Einkaufsliste wurde kopiert – füge sie in WhatsApp ein.')).catch(error => notify(error.message));
+  copyText(getWhatsAppText()).then(() => notify('Einkaufsliste wurde kopiert – füge sie in WhatsApp ein.')).catch(error => showPlanNotice(error.message));
 }
 
 function setupEvents() {
+  $('#plan-notice-close').addEventListener('click', () => { $('#plan-notice').hidden = true; });
   $('#settings-open').addEventListener('click', () => { $('#api-key').value = apiKey; $('#settings-dialog').showModal(); });
   $('#toggle-key').addEventListener('click', toggleKey);
   $('#save-key').addEventListener('click', () => {
     const value = $('#api-key').value.trim();
     if (value && !value.startsWith('gsk_')) {
-      $('#settings-status').textContent = 'Der Key sollte mit gsk_ beginnen. Prüfe, ob du den vollständigen API-Key eingefügt hast.';
+      const message = 'Der Key sollte mit gsk_ beginnen. Prüfe, ob du den vollständigen API-Key eingefügt hast.';
+      $('#settings-status').textContent = message;
+      showPlanNotice(message);
       return;
     }
     apiKey = value;
     if (apiKey) localStorage.setItem('kuechenplaner-groq-key', apiKey);
     else localStorage.removeItem('kuechenplaner-groq-key');
-    $('#api-hint').hidden = Boolean(apiKey);
+    clearPlanNotice();
     $('#settings-status').textContent = apiKey ? 'Dein API-Key wurde auf diesem Gerät gespeichert.' : 'Kein API-Key gespeichert.';
     notify(apiKey ? 'Groq-Key gespeichert.' : 'Groq-Key entfernt.');
   });
@@ -543,7 +672,7 @@ function setupEvents() {
     apiKey = '';
     localStorage.removeItem('kuechenplaner-groq-key');
     $('#api-key').value = '';
-    $('#api-hint').hidden = false;
+    clearPlanNotice();
     $('#settings-status').textContent = 'Der gespeicherte Key wurde entfernt.';
   });
   $('#copy-family-link').addEventListener('click', () => {
@@ -605,14 +734,14 @@ function setupEvents() {
   document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => selectTab(button.dataset.tab)));
   $('#pantry-photos').addEventListener('change', async event => {
     const selected = [...event.target.files];
-    if (photos.length + selected.length > 3) notify('Du kannst insgesamt höchstens 3 Fotos anhängen.');
+    if (photos.length + selected.length > 3) showPlanNotice('Du kannst insgesamt höchstens 3 Fotos anhängen.');
     const remaining = Math.max(0, 3 - photos.length);
     try {
       for (const file of selected.slice(0, remaining)) photos.push(await toBase64(file));
       renderPhotos();
     } catch (error) {
       console.error('Foto konnte nicht verarbeitet werden.', error);
-      notify(error.message);
+      showPlanNotice(error.message);
     } finally { event.target.value = ''; }
   });
 
@@ -666,12 +795,12 @@ function captureSharedKey() {
     if (sharedKey) {
       apiKey = sharedKey;
       localStorage.setItem('kuechenplaner-groq-key', sharedKey);
-      $('#api-hint').hidden = true;
+      clearPlanNotice();
       notify('Groq-Key aus dem Familien-Link gespeichert.');
     }
   } catch (error) {
     console.error('Der Key im Link konnte nicht verarbeitet werden.', error);
-    notify('Der Key im Familien-Link konnte nicht gelesen werden.');
+    showPlanNotice('Der Key im Familien-Link konnte nicht gelesen werden.');
   } finally {
     history.replaceState(null, '', `${location.pathname}${location.search}`);
   }

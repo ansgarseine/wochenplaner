@@ -110,7 +110,7 @@
             <div id="photo-list" class="photo-list" aria-live="polite"></div>
           </section>
 
-          <div class="generate-wrap"><p class="privacy-note">🔒 Deine Angaben und dein API-Key bleiben in deinem Browser.</p><button class="primary-button generate-button" id="generate" type="submit"><span>✨</span> Meinen Wochenplan erstellen</button><p class="api-hint" id="api-hint">Dafür brauchst du deinen Groq-API-Key. Tippe oben auf ⚙️, um ihn sicher auf diesem Gerät zu hinterlegen.</p></div>
+          <div class="generate-wrap"><p class="privacy-note">🔒 Deine Angaben und dein API-Key bleiben in deinem Browser.</p><div id="plan-notice" class="plan-notice" role="alert" aria-live="assertive" hidden><p id="api-hint">Dafür brauchst du deinen Groq-API-Key. Tippe oben auf ⚙️, um ihn sicher auf diesem Gerät zu hinterlegen.</p><p id="plan-error" hidden></p><button class="plan-notice-close" id="plan-notice-close" type="button" aria-label="Hinweis schließen">×</button></div><button class="primary-button generate-button" id="generate" type="submit"><span>✨</span> Meinen Wochenplan erstellen</button></div>
         </form>
 
         <section id="plan-section" class="plan-section" hidden>

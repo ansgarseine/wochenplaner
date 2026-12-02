@@ -10,7 +10,7 @@ Die App braucht einen lokalen Webserver (der Service Worker läuft nicht unter `
 npx serve .
 ```
 
-Öffne die angezeigte Adresse im Browser und hinterlege deinen Groq-Key über das Zahnrad. Unterstützt werden `openai/gpt-oss-120b` für Textpläne sowie Llama 4 Scout und Maverick für Bilder. Fotos werden im Browser auf höchstens 1024 Pixel und JPEG-Qualität 0,8 verkleinert. jsPDF ist lokal eingebunden und funktioniert auch nach dem Laden der App im Offline-Modus.
+Öffne die angezeigte Adresse im Browser und hinterlege deinen Groq-Key über das Zahnrad. Textpläne verwenden `openai/gpt-oss-120b` mit JSON-Ausgabe und Llama 4 Scout/Maverick können Bilder auswerten. Unvollständige API-Antworten und technische Fehler bleiben als Hinweis über dem Erstellen-Button sichtbar, bis sie geschlossen werden. Fotos werden im Browser auf höchstens 1024 Pixel und JPEG-Qualität 0,8 verkleinert. jsPDF ist lokal eingebunden und funktioniert auch nach dem Laden der App im Offline-Modus.
 
 ## Veröffentlichung auf GitHub Pages
 
