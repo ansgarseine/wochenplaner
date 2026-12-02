@@ -1,0 +1,9 @@
+{
+  "name": "mein-kuechenplaner",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mobile-first PWA für KI-gestützte Wochenpläne und Einkaufslisten",
+  "dependencies": {
+    "jspdf": "^4.2.1"
+  }
+}

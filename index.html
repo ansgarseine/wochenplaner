@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#fafaf7">
+    <meta name="description" content="Dein persönlicher Wochenplaner für schnelle Lieblingsgerichte und eine fertige Einkaufsliste.">
+    <title>Mein Küchenplaner</title>
+    <link rel="icon" href="./icon-192.png" type="image/png">
+    <link rel="apple-touch-icon" href="./icon-192.png">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="stylesheet" href="./styles.css">
+    <script defer src="./vendor/jspdf.umd.min.js"></script>
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Mein Küchenplaner – Startseite">
+        <span class="brand-mark" aria-hidden="true">🥬</span>
+        <span><strong>Mein Küchenplaner</strong><small>Gutes Essen. Weniger Kopf.</small></span>
+      </a>
+      <button class="icon-button" id="settings-open" type="button" aria-label="Einstellungen öffnen" title="Einstellungen">⚙️</button>
+    </header>
+
+    <main class="page-shell">
+      <section class="intro">
+        <div>
+          <p class="eyebrow">DEINE WOCHE, LEICHT GEMACHT</p>
+          <h1>Was kommt diese Woche<br class="desktop-break"> auf den Tisch?</h1>
+          <p class="intro-copy">Sag uns, was du magst und was schon da ist. Wir kümmern uns um den Rest.</p>
+        </div>
+        <div class="intro-art" aria-hidden="true"><span>🍋</span><span>🥕</span><span>🌿</span></div>
+      </section>
+
+      <nav class="tabs" aria-label="Bereiche">
+        <button class="tab active" data-tab="plan" type="button">🗓️ Wochenplan</button>
+        <button class="tab" data-tab="shopping" type="button">🛒 Einkaufsliste</button>
+        <button class="tab" data-tab="favorites" type="button">❤️ Favoriten <span class="count-badge" id="favorite-count">0</span></button>
+      </nav>
+
+      <section class="tab-panel" id="panel-plan">
+        <form id="planner-form">
+          <section class="card preset-card">
+            <div class="section-heading">
+              <div><p class="eyebrow">SO SOLL'S SCHMECKEN</p><h2>Wähle deinen Wochenmodus</h2></div>
+              <span class="heading-emoji">✨</span>
+            </div>
+            <div class="preset-grid">
+              <button type="button" class="preset-button preset-featured" data-preset="airfryer">
+                <span class="preset-icon">🍟</span><span><strong>🔥 Schnelle &amp; leckere Airfryer-Woche (Cosori Dual TwinFry)</strong><small>2 Zonen clever nutzen · schnell &amp; abwechslungsreich</small></span><span class="preset-arrow">→</span>
+              </button>
+              <button type="button" class="preset-button" data-preset="family"><span class="preset-icon">👨‍👩‍👧‍👦</span><span><strong>Alltag &amp; Familienküche</strong><small>Entspannt und unkompliziert</small></span></button>
+              <button type="button" class="preset-button" data-preset="quick"><span class="preset-icon">⏱️</span><span><strong>Feierabend unter 25 Min.</strong><small>Schnell auf dem Tisch</small></span></button>
+              <button type="button" class="preset-button" data-preset="budget"><span class="preset-icon">🥔</span><span><strong>Günstig &amp; Satt</strong><small>Schmeckt auch dem Budget</small></span></button>
+            </div>
+          </section>
+
+          <div class="setup-grid">
+            <section class="card">
+              <div class="section-heading"><div><p class="eyebrow">GUT GEPLANT</p><h2>Deine Woche</h2></div><span class="heading-emoji">📅</span></div>
+              <div class="field-row">
+                <div class="field"><label for="people">Wie viele Esser?</label><div class="stepper"><button type="button" data-step="people" data-delta="-1" aria-label="Personenzahl verringern">−</button><input id="people" name="people" type="number" min="1" max="8" value="2"><button type="button" data-step="people" data-delta="1" aria-label="Personenzahl erhöhen">+</button></div></div>
+                <div class="field"><label for="days">Wie viele Tage?</label><select id="days" name="days"><option value="5">5 Tage</option><option value="7">7 Tage</option></select></div>
+              </div>
+            </section>
+
+            <section class="card budget-card">
+              <div class="section-heading"><div><p class="eyebrow">NUR FÜRS ESSEN</p><h2>Dein Wochenbudget</h2></div><span class="heading-emoji">💶</span></div>
+              <div class="budget-amount"><span>€</span><input id="budget" name="budget" type="number" min="30" max="200" step="5" value="80" aria-label="Essensbudget in Euro"></div>
+              <input id="budget-range" type="range" min="30" max="200" step="5" value="80" aria-label="Essensbudget einstellen">
+              <div class="range-labels"><span>30 €</span><span>200 €</span></div>
+              <label class="select-label" for="store">Preisniveau</label>
+              <select id="store" name="store"><option value="Discounter (Aldi/Lidl)">Discounter (Aldi/Lidl)</option><option value="Supermarkt (Rewe/Edeka)">Supermarkt (Rewe/Edeka)</option></select>
+            </section>
+          </div>
+
+          <section class="card">
+            <div class="section-heading"><div><p class="eyebrow">WAS IST DA?</p><h2>Deine Küchengeräte</h2><p class="helper">Wähle alle Geräte, die du nutzen möchtest.</p></div><span class="heading-emoji">🍳</span></div>
+            <div class="equipment-grid">
+              <button type="button" class="equipment" data-equipment="Cosori Dual TwinFry (Airfryer)"><span>🍟</span><strong>Cosori Dual TwinFry</strong><small>Airfryer</small></button>
+              <button type="button" class="equipment" data-equipment="Herd &amp; Pfanne"><span>🍳</span><strong>Herd &amp; Pfanne</strong><small>Alltagsklassiker</small></button>
+              <button type="button" class="equipment" data-equipment="Backofen"><span>♨️</span><strong>Backofen</strong><small>Ofengerichte</small></button>
+              <button type="button" class="equipment" data-equipment="Thermomix / Küchenmaschine"><span>🥣</span><strong>Küchenmaschine</strong><small>Thermomix &amp; Co.</small></button>
+              <button type="button" class="equipment" data-equipment="Mikrowelle"><span>🍲</span><strong>Mikrowelle</strong><small>Schnell erwärmt</small></button>
+              <button type="button" class="equipment" data-equipment="Grill"><span>🔥</span><strong>Grill</strong><small>Für draußen</small></button>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="section-heading"><div><p class="eyebrow">DEIN GESCHMACK</p><h2>Vorlieben &amp; Ausschlüsse</h2><p class="helper">Gibt es etwas, das wir beachten sollen?</p></div><span class="heading-emoji">💚</span></div>
+            <div class="chip-row">
+              <button type="button" class="chip" data-preference="Kinderfreundlich">🧒 Kinderfreundlich</button>
+              <button type="button" class="chip" data-preference="Vegetarisch">🥦 Vegetarisch</button>
+              <button type="button" class="chip" data-preference="Kein Fisch">🐟 Kein Fisch</button>
+              <button type="button" class="chip" data-preference="Low Carb">🥑 Low Carb</button>
+            </div>
+            <label class="sr-only" for="preferences">Weitere Vorlieben oder Ausschlüsse</label>
+            <textarea id="preferences" name="preferences" rows="3" placeholder="Zum Beispiel: keine Pilze, mild gewürzt, dienstags wenig Zeit …"></textarea>
+          </section>
+
+          <section class="card pantry-card">
+            <div class="section-heading"><div><p class="eyebrow">RESTE RETTEN, GELD SPAREN</p><h2>Was wartet schon im Kühlschrank?</h2><p class="helper">Wir planen zuerst mit dem, was du bereits hast.</p></div><span class="heading-emoji">🧺</span></div>
+            <label class="sr-only" for="pantry">Zutaten im Kühlschrank oder Vorratsschrank</label>
+            <textarea id="pantry" name="pantry" rows="3" placeholder="Zum Beispiel: 4 Karotten, eine halbe Packung Feta, Reis …"></textarea>
+            <div class="photo-row">
+              <label class="photo-button" for="pantry-photos">📷 Foto vom Kühlschrank / Vorratsschrank aufnehmen</label>
+              <input id="pantry-photos" type="file" accept="image/*" multiple>
+              <span class="photo-hint">Bis zu 3 Bilder · bleiben auf deinem Gerät</span>
+            </div>
+            <div id="photo-list" class="photo-list" aria-live="polite"></div>
+          </section>
+
+          <div class="generate-wrap"><p class="privacy-note">🔒 Deine Angaben und dein API-Key bleiben in deinem Browser.</p><button class="primary-button generate-button" id="generate" type="submit"><span>✨</span> Meinen Wochenplan erstellen</button><p class="api-hint" id="api-hint">Dafür brauchst du deinen Groq-API-Key. Tippe oben auf ⚙️, um ihn sicher auf diesem Gerät zu hinterlegen.</p></div>
+        </form>
+
+        <section id="plan-section" class="plan-section" hidden>
+          <div class="section-heading plan-title-row"><div><p class="eyebrow">GUT ESSEN, GUT PLANEN</p><h2>Dein Wochenplan</h2></div><div class="export-actions"><button class="secondary-button" id="pdf-export" type="button">📄 Als PDF</button><button class="secondary-button" id="regenerate" type="button">↻ Neu planen</button></div></div>
+          <div class="budget-summary" id="budget-summary"></div>
+          <div id="meal-list" class="meal-list"></div>
+        </section>
+      </section>
+
+      <section class="tab-panel" id="panel-shopping" hidden>
+        <div class="section-heading panel-heading"><div><p class="eyebrow">ALLES AUF EINEN BLICK</p><h2>Deine Einkaufsliste</h2><p class="helper">Tippe auf einen Kreis, um einen Artikel abzuhaken.</p></div><span class="heading-emoji">🛒</span></div>
+        <div class="export-actions shopping-actions"><button class="secondary-button" id="whatsapp-export" type="button">💬 Für WhatsApp kopieren</button><button class="secondary-button" id="shopping-pdf" type="button">📄 Einkaufsliste als PDF</button></div>
+        <div id="shopping-list"></div>
+      </section>
+
+      <section class="tab-panel" id="panel-favorites" hidden>
+        <div class="section-heading panel-heading"><div><p class="eyebrow">DEINE LIEBLINGSGERICHTE</p><h2>Meine Favoriten</h2><p class="helper">Gespeichert auf diesem Gerät – jederzeit wieder zur Hand.</p></div><span class="heading-emoji">❤️</span></div>
+        <div id="favorites-list" class="meal-list"></div>
+      </section>
+    </main>
+
+    <footer><span>Mit Liebe geplant <span aria-hidden="true">💚</span></span><span>Mein Küchenplaner · Deine Daten bleiben bei dir</span></footer>
+
+    <dialog id="settings-dialog" class="modal">
+      <form method="dialog" class="modal-head"><div><p class="eyebrow">DEIN ZUGANG</p><h2>Groq-Einstellungen</h2></div><button class="icon-button" aria-label="Schließen">✕</button></form>
+      <div class="modal-body">
+        <div class="notice notice-warn"><strong>🔐 Dein API-Key ist ein Geheimnis.</strong><br>Er wird auf diesem Gerät gespeichert. Ein Familien-Link enthält den Key unverschlüsselt im Link – teile ihn nur mit vertrauten Personen. Groq kann den Key in deinem Namen nutzen. Für eine öffentliche Website ist ein Server-Proxy sicherer.</div>
+        <label for="api-key">Groq-API-Key</label>
+        <div class="key-field"><input id="api-key" type="password" placeholder="gsk_…" autocomplete="off" spellcheck="false"><button id="toggle-key" class="secondary-button" type="button">Anzeigen</button></div>
+        <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">Groq-API-Key erstellen ↗</a>
+        <button class="primary-button full-button" id="save-key" type="button">Key auf diesem Gerät speichern</button>
+        <button class="secondary-button full-button" id="copy-family-link" type="button">🔗 Familien-Link mit Key kopieren</button>
+        <p id="settings-status" class="status-text" aria-live="polite"></p>
+        <button class="text-button" id="remove-key" type="button">Gespeicherten Key entfernen</button>
+      </div>
+    </dialog>
+
+    <dialog id="recipe-dialog" class="modal recipe-modal">
+      <div class="modal-head"><div><p class="eyebrow">AUS DEINER KÜCHE</p><h2 id="recipe-title">Rezept</h2></div><button class="icon-button" id="recipe-close" type="button" aria-label="Schließen">✕</button></div>
+      <div class="modal-body" id="recipe-body"></div>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
