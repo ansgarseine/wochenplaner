@@ -109,6 +109,11 @@
               <input id="pantry-item-unit" type="text" placeholder="Einheit, z. B. Stück">
               <button class="secondary-button" id="add-pantry-item" type="button">Vorrat hinzufügen</button>
             </div>
+            <div class="pantry-scan">
+              <input id="pantry-photo-input" class="sr-only" type="file" accept="image/*" multiple>
+              <button class="secondary-button" id="pantry-photo-scan" type="button">🧾 Kassenbon / Kühlschrank-Foto scannen</button>
+              <p id="pantry-scan-status" class="helper" role="status" aria-live="polite" hidden></p>
+            </div>
             <div id="pantry-items" class="managed-list" aria-live="polite"></div>
             <div class="disliked-manager">
               <h3>Gesperrte Gerichte</h3>

@@ -88,6 +88,9 @@ textarea::placeholder, input::placeholder { color: #a2aaa0; }
 .pantry-entry { display: grid; grid-template-columns: minmax(0, 1fr) 100px minmax(0, 1fr) auto; gap: 8px; }
 .pantry-entry input { min-width: 0; height: 37px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); }
 .pantry-entry .secondary-button { white-space: nowrap; }
+.pantry-scan { margin-top: 10px; }
+.pantry-scan .secondary-button { min-height: 42px; font-size: 11px; }
+.pantry-scan .helper { margin-top: 7px; }
 .managed-list { display: grid; gap: 3px; margin-top: 10px; }
 .managed-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #f0f1ed; font-size: 12px; }
 .managed-item .text-button { flex: 0 0 auto; margin: 0; }
@@ -194,6 +197,7 @@ footer { display: flex; justify-content: space-between; gap: 10px; padding: 17px
   .pantry-entry { grid-template-columns: minmax(0, 1fr) 90px; }
   .pantry-entry input:nth-of-type(3) { grid-column: 1; }
   .pantry-entry .secondary-button { grid-column: 2; grid-row: 2; padding: 0 7px; font-size: 9px; }
+  .pantry-scan .secondary-button { width: 100%; }
   .shopping-tools { align-items: stretch; flex-direction: column; }
   .plan-title-row { align-items: flex-start; flex-direction: column; }
   .export-actions { width: 100%; }

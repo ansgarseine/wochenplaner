@@ -219,6 +219,41 @@ function renderDislikedRecipes() {
   list.innerHTML = state.dislikedRecipes.map((name, index) => `<div class="managed-item"><span>${escapeHTML(name)}</span><button class="text-button" data-remove-disliked="${index}" type="button">Freigeben</button></div>`).join('');
 }
 
+function addPreferenceText(text) {
+  const field = $('#preferences');
+  const entries = field.value.split(/[,;\n]/).map(entry => entry.trim()).filter(Boolean);
+  if (!entries.some(entry => entry.toLocaleLowerCase('de-DE') === text.toLocaleLowerCase('de-DE'))) {
+    entries.push(text);
+  }
+  field.value = entries.join(', ');
+}
+
+function removePreferenceText(text) {
+  const field = $('#preferences');
+  field.value = field.value
+    .split(/[,;\n]/)
+    .map(entry => entry.trim())
+    .filter(entry => entry && entry.toLocaleLowerCase('de-DE') !== text.toLocaleLowerCase('de-DE'))
+    .join(', ');
+}
+
+function toggleDevice(button) {
+  if (button.classList.contains('selected') && document.querySelectorAll('.equipment.selected').length === 1) {
+    notify('Mindestens ein Küchengerät muss ausgewählt bleiben.');
+    return;
+  }
+  button.classList.toggle('selected');
+  saveSettingsFromForm();
+}
+
+function togglePreference(button) {
+  const preference = button.dataset.preference;
+  const selected = button.classList.toggle('selected');
+  if (selected) addPreferenceText(preference);
+  else removePreferenceText(preference);
+  saveSettingsFromForm();
+}
+
 function addPantryItem() {
   const name = $('#pantry-item-name').value.trim();
   const quantity = Number($('#pantry-item-quantity').value);
@@ -235,6 +270,163 @@ function addPantryItem() {
   $('#pantry-item-unit').value = '';
   $('#pantry-item-name').focus();
   if (state.plan.length) renderShoppingList();
+}
+
+function readAsDataURL(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Das Foto konnte nicht gelesen werden.'));
+        return;
+      }
+      resolve(reader.result);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Das Foto konnte nicht gelesen werden.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function compressPhoto(file) {
+  const image = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 1024 / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Die Bildkomprimierung ist in diesem Browser nicht verfügbar.');
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const jpeg = await new Promise((resolve, reject) => {
+      canvas.toBlob(blob => blob
+        ? resolve(blob)
+        : reject(new Error('Das Foto konnte nicht als JPEG komprimiert werden.')), 'image/jpeg', 0.8);
+    });
+    return await readAsDataURL(jpeg);
+  } finally {
+    image.close();
+  }
+}
+
+async function readPantryPhoto(imageData) {
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+      temperature: 0.1,
+      max_tokens: 2048,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content: 'Du liest ein Foto als Küchenvorrat aus. Antworte ausschließlich als valides JSON nach diesem Schema: {"type":"receipt","items":[{"name":"Milch","quantity":1,"unit":"Liter","taxCode":"B","lineTotal":1.23}]}. type ist entweder der String receipt oder fridge. Erkenne bei einem Kassenbon ausschließlich Lebensmittelpositionen mit ausgewiesenem Steuercode B (7 %). Ignoriere ausnahmslos alle Positionen mit A (19 %), Non-Food, Zigaretten/Tabak und Pfand. Gib quantity als Zahl und unit separat aus. Bei Bons ist lineTotal der Positionsgesamtpreis in EUR (nicht der Stückpreis); gib nur Bonpositionen mit Code B aus. Bei Kühlschrankfotos liste nur klar erkennbare Lebensmittel mit sinnvoll geschätzter Menge und Einheit; lineTotal und taxCode entfallen. Erfinde keine Waren, Preise oder Steuercodes.'
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Lies diesen Kassenbon oder dieses Kühlschrank-Foto aus und gib nur das geforderte JSON zurück.' },
+            { type: 'image_url', image_url: { url: imageData } }
+          ]
+        }
+      ]
+    })
+  });
+  const responseText = await response.text();
+  let payload;
+  try {
+    payload = JSON.parse(responseText);
+  } catch (error) {
+    if (!response.ok) throw new Error(`Groq-Vision-Anfrage fehlgeschlagen (HTTP ${response.status}): ${responseText || error.message}`);
+    throw new Error(`Groq-Vision-Antwort ist kein gültiges JSON: ${error.message}`);
+  }
+  if (!response.ok) throw new Error(payload.error?.message || `Groq-Vision-Anfrage fehlgeschlagen (HTTP ${response.status}).`);
+  const content = payload.choices?.[0]?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) {
+    throw new Error('Groq-Vision hat keine auswertbare Antwort geliefert.');
+  }
+  try {
+    return JSON.parse(content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
+  } catch (error) {
+    throw new Error(`Groq-Vision-Antwort konnte nicht als JSON ausgewertet werden: ${error.message}`);
+  }
+}
+
+function parseVisionNumber(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  const normalized = String(value ?? '').trim().replace(/[^\d,.-]/g, '');
+  if (!normalized) return null;
+  const decimal = normalized.includes(',')
+    ? normalized.replace(/\./g, '').replace(',', '.')
+    : normalized;
+  const number = Number(decimal);
+  return Number.isFinite(number) ? number : null;
+}
+
+async function scanPantryPhotos(event) {
+  const input = event.currentTarget;
+  const files = [...input.files];
+  if (!files.length) return;
+  const button = $('#pantry-photo-scan');
+  const status = $('#pantry-scan-status');
+  const pantryItems = [];
+  let receiptFoodTotal = 0;
+  let receiptCount = 0;
+  button.disabled = true;
+  button.textContent = 'Fotos werden analysiert …';
+  status.hidden = false;
+  status.textContent = `${files.length} Foto(s) werden komprimiert und analysiert …`;
+  try {
+    for (const [index, file] of files.entries()) {
+      if (!file.type.startsWith('image/')) throw new Error(`Datei ${index + 1} ist kein Bild.`);
+      status.textContent = `Foto ${index + 1} von ${files.length} wird analysiert …`;
+      const result = await readPantryPhoto(await compressPhoto(file));
+      const photoType = String(getField(result, ['type', 'kind', 'art']) || '').toLocaleLowerCase('de-DE');
+      const isReceipt = ['receipt', 'bon', 'kassenbon'].includes(photoType);
+      if (isReceipt) receiptCount += 1;
+      const items = getArrayField(result, ['items', 'foods', 'lebensmittel']) || [];
+      items.forEach(item => {
+        const name = String(getField(item, ['name', 'item', 'produkt', 'lebensmittel']) || '').trim();
+        const quantity = parseVisionNumber(getField(item, ['quantity', 'amount', 'menge']));
+        const unit = String(getField(item, ['unit', 'einheit']) || '').trim();
+        const taxCode = String(getField(item, ['taxCode', 'tax_code', 'vatCode', 'steuercode']) || '').trim().toUpperCase();
+        if (isReceipt && taxCode === 'B') {
+          const lineTotal = parseVisionNumber(getField(item, ['lineTotal', 'line_total', 'total', 'positionspreis']));
+          if (lineTotal !== null && lineTotal >= 0) receiptFoodTotal += lineTotal;
+        }
+        if (!name || !quantity || quantity <= 0 || !unit) return;
+        if (isReceipt && taxCode !== 'B') return;
+        if (/\b(pfand|zigaretten|zigarette|tabak|non[- ]?food)\b/i.test(name)) return;
+        pantryItems.push({
+          id: `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`,
+          name,
+          quantity,
+          unit
+        });
+      });
+    }
+    if (pantryItems.length) {
+      state.pantryItems.unshift(...pantryItems);
+      persist();
+      renderPantryItems();
+      if (state.plan.length) renderShoppingList();
+    }
+    const total = money(receiptFoodTotal);
+    status.textContent = receiptCount
+      ? `7-%-Lebensmittel laut Bon: ${total}. ${pantryItems.length} Lebensmittel zum Vorrat hinzugefügt.`
+      : `${pantryItems.length} Lebensmittel aus Kühlschrank-Foto(s) zum Vorrat hinzugefügt.`;
+    notify(receiptCount
+      ? `7-%-Lebensmittel laut Bon: ${total}. ${pantryItems.length} Vorräte ergänzt.`
+      : `${pantryItems.length} Vorräte aus den Fotos ergänzt.`);
+  } catch (error) {
+    console.error('Die Vorratsfotos konnten nicht ausgewertet werden.', error);
+    status.textContent = `Foto-Scan fehlgeschlagen: ${error.message || String(error)}`;
+    notify('Foto-Scan fehlgeschlagen. Details stehen beim Scan-Button.');
+  } finally {
+    button.disabled = false;
+    button.textContent = '🧾 Kassenbon / Kühlschrank-Foto scannen';
+    input.value = '';
+  }
 }
 
 function removePantryItem(id) {
@@ -483,7 +675,9 @@ function openRecipe(meal) {
   $('#recipe-title').textContent = meal.title;
   const ingredients = (meal.ingredients || []).map(item => `<li>${escapeHTML([item.amount, item.unit, item.name].filter(Boolean).join(' '))}</li>`).join('');
   const steps = (meal.steps || []).map(step => `<li>${escapeHTML(step)}</li>`).join('');
-  const air = meal.device === 'Cosori Dual TwinFry (Airfryer)' && meal.airfryer ? `<section class="recipe-section"><h3>🍟 Cosori Dual TwinFry</h3><div class="airfryer-box">${escapeHTML(formatAirfryer(meal.airfryer))}</div></section>` : '';
+  const air = meal.device === 'Cosori Dual TwinFry (Airfryer)' && state.settings.equipment.includes('Cosori Dual TwinFry (Airfryer)') && meal.airfryer
+    ? `<section class="recipe-section"><h3>🍟 Cosori Dual TwinFry</h3><div class="airfryer-box">${escapeHTML(formatAirfryer(meal.airfryer))}</div></section>`
+    : '';
   const pantry = meal.pantryUsed?.length ? `<section class="recipe-section"><h3>Schon vorhanden</h3><p>${meal.pantryUsed.map(escapeHTML).join(', ')}</p></section>` : '';
   $('#recipe-body').innerHTML = `<p class="meal-desc">${escapeHTML(meal.description || '')}</p><div class="meal-meta"><span class="meta-pill">⏱ ${escapeHTML(meal.prepMinutes || '?')} Min.</span><span class="meta-pill">${escapeHTML(meal.device || '')}</span><span class="meta-pill cost">${money(meal.cost)}</span></div>${air}<section class="recipe-section"><h3>Zutaten für ${escapeHTML(state.settings.people)} Personen</h3><ul class="ingredient-list">${ingredients || '<li>Keine Zutaten hinterlegt.</li>'}</ul></section><section class="recipe-section"><h3>So geht's</h3><ol class="steps-list">${steps || '<li>Keine Zubereitungsschritte hinterlegt.</li>'}</ol></section>${pantry}<button class="primary-button full-button" data-favorite="${escapeHTML(meal.id)}" type="button">${state.favorites.some(item => item.id === meal.id) ? '❤️ In Favoriten gespeichert' : 'Als Favorit speichern ❤️'}</button>`;
   $('#recipe-dialog').showModal();
@@ -501,7 +695,13 @@ function buildPrompt({ swapId } = {}) {
   const targetMeal = swapId ? state.plan.find(meal => meal.id === swapId) : null;
   const otherMeals = targetMeal ? state.plan.filter(meal => meal.id !== targetMeal.id) : [];
   const isTwinFry = settings.equipment.includes('Cosori Dual TwinFry (Airfryer)');
-  const prefs = [...settings.preferences, settings.customPreferences].filter(Boolean).join('; ') || 'Keine besonderen Vorlieben';
+  const customPreferences = String(settings.customPreferences || '')
+    .split(/[,;\n]/)
+    .map(preference => preference.trim())
+    .filter(preference => preference && !settings.preferences.some(selected =>
+      selected.toLocaleLowerCase('de-DE') === preference.toLocaleLowerCase('de-DE')
+    ));
+  const prefs = [...new Set([...settings.preferences, ...customPreferences])].filter(Boolean).join('; ') || 'Keine besonderen Vorlieben';
   const blacklistGuidance = state.dislikedRecipes.length
     ? `Diese Gerichte sind dauerhaft gesperrt und dürfen niemals vorgeschlagen werden: ${state.dislikedRecipes.join('; ')}.`
     : 'Es gibt keine gesperrten Gerichte.';
@@ -536,21 +736,21 @@ function normalizeMeal(raw, index, dayFallback) {
   const rawZones = getField(source, ['zones', 'zonen']);
   const requestedDevice = getField(source, ['device', 'equipment', 'geraet', 'gerät']);
   const selectedEquipment = state.settings.equipment;
-  if (requestedDevice && !selectedEquipment.includes(String(requestedDevice))) {
-    throw new Error(`Die KI hat das nicht ausgewählte Küchengerät „${requestedDevice}“ angegeben.`);
-  }
+  const device = selectedEquipment.includes(String(requestedDevice))
+    ? String(requestedDevice)
+    : selectedEquipment[0] || 'Herd & Pfanne';
   const meal = {
     id: `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`,
     day, title: String(getField(source, ['title', 'name', 'gericht', 'rezept']) || 'Leckeres Alltagsgericht'),
     description: String(getField(source, ['description', 'beschreibung']) || ''),
     prepMinutes: Math.max(1, Number(getField(source, ['prepMinutes', 'minutes', 'time', 'dauer', 'zubereitungszeit'])) || 30),
-    device: String(requestedDevice || selectedEquipment[0] || 'Herd & Pfanne'),
+    device,
     cost: Math.max(0, Number(getField(source, ['cost', 'price', 'kosten', 'preis'])) || 0),
     ingredients,
     steps: Array.isArray(rawSteps) ? rawSteps.map(String) : typeof rawSteps === 'string' ? [rawSteps] : [],
     pantryUsed: []
   };
-  if (meal.device === 'Cosori Dual TwinFry (Airfryer)') {
+  if (meal.device === 'Cosori Dual TwinFry (Airfryer)' && selectedEquipment.includes('Cosori Dual TwinFry (Airfryer)')) {
     const air = rawAirfryer && typeof rawAirfryer === 'object' ? rawAirfryer : {};
     const zones = Array.isArray(rawZones) ? rawZones : [];
     const zone1 = getField(air, ['zone1', 'zone_1', 'zone 1']) || getField(rawZones, ['zone1', 'zone_1', 'zone 1']) || zones[0];
@@ -668,7 +868,7 @@ async function callGroq({ swapId } = {}) {
           ...(model === 'openai/gpt-oss-120b' ? { reasoning_effort: 'low' } : {}),
           response_format: { type: 'json_object' },
           messages: [
-            { role: 'system', content: 'Du bist eine präzise deutschsprachige Küchenplanungs-KI. Verwende ausschließlich die vom Nutzer ausgewählten Küchengeräte. Jedes Gericht muss genau ein ausgewähltes Gerät verwenden und dieses im Feld device nennen. Beschreibe in den Zubereitungsschritten ausschließlich die Zubereitung mit diesem einen Gerät; hänge keine alternativen Zubereitungshinweise für Mikrowelle, Backofen, Topf oder andere Geräte an. Antworte ausschließlich mit einem validen JSON-Objekt im Format JSON und halte alle Budget-, Mengen- und Geräteanforderungen ein. Formuliere Zutaten und Zubereitungsschritte praxisnah, klar und kompakt: kurze, präzise Sätze ohne unnötige Fülltexte.' },
+            { role: 'system', content: `Du bist eine präzise deutschsprachige Küchenplanungs-KI. Das Feld device MUSS für jedes Gericht exakt und ausschließlich einem einzelnen Eintrag aus dieser vom Nutzer ausgewählten Liste entsprechen: ${state.settings.equipment.map(device => JSON.stringify(device)).join(', ')}. Kopiere den Gerätenamen zeichengetreu; erfinde, übersetze, kürze, ergänze oder kombiniere niemals Gerätenamen. Wenn nur ein Gerät ausgewählt ist, verwende genau dieses. Verwende keine Geräte, die nicht in der Liste stehen. Jedes Gericht muss genau ein ausgewähltes Gerät verwenden und dieses im Feld device nennen. Beschreibe in den Zubereitungsschritten ausschließlich die Zubereitung mit diesem einen Gerät; hänge keine alternativen Zubereitungshinweise für Mikrowelle, Backofen, Topf oder andere Geräte an. Antworte ausschließlich mit einem validen JSON-Objekt und halte alle Budget-, Mengen- und Geräteanforderungen ein. Formuliere Zutaten und Zubereitungsschritte praxisnah, klar und kompakt: kurze, präzise Sätze ohne unnötige Fülltexte.` },
             { role: 'user', content: buildPrompt({ swapId }) }
           ]
         })
@@ -873,15 +1073,29 @@ function setupEvents() {
 
   document.querySelectorAll('[data-preset]').forEach(button => button.addEventListener('click', () => {
     const preset = PRESETS[button.dataset.preset];
-    document.querySelectorAll('[data-preset]').forEach(item => item.classList.toggle('selected', item === button));
-    state.settings.preset = button.dataset.preset;
+    const wasSelected = button.classList.contains('selected');
+    const previousPreset = PRESETS[state.settings.preset];
+    if (previousPreset) {
+      previousPreset.preferences.forEach(preference => {
+        removePreferenceText(preference);
+        const chip = [...document.querySelectorAll('[data-preference]')].find(item => item.dataset.preference === preference);
+        if (chip) chip.classList.remove('selected');
+      });
+    }
+    document.querySelectorAll('[data-preset]').forEach(item => item.classList.toggle('selected', item === button && !wasSelected));
+    state.settings.preset = wasSelected ? '' : button.dataset.preset;
+    if (wasSelected) {
+      saveSettingsFromForm();
+      notify(`${preset.label} abgewählt.`);
+      return;
+    }
     if (preset.equipment) {
       document.querySelectorAll('.equipment').forEach(item => item.classList.toggle('selected', preset.equipment.includes(item.dataset.equipment)));
     }
     preset.preferences.forEach(preference => {
       const chip = [...document.querySelectorAll('[data-preference]')].find(item => item.dataset.preference === preference);
       if (chip) chip.classList.add('selected');
-      else if (!$('#preferences').value.includes(preference)) $('#preferences').value = [$('#preferences').value.trim(), preference].filter(Boolean).join(', ');
+      addPreferenceText(preference);
     });
     if (preset.budget) { $('#budget').value = preset.budget; $('#budget-range').value = preset.budget; }
     saveSettingsFromForm();
@@ -889,14 +1103,8 @@ function setupEvents() {
     persist();
     notify(`${preset.label} ausgewählt.`);
   }));
-  document.querySelectorAll('.equipment').forEach(button => button.addEventListener('click', () => {
-    button.classList.toggle('selected');
-    saveSettingsFromForm();
-  }));
-  document.querySelectorAll('.chip').forEach(button => button.addEventListener('click', () => {
-    button.classList.toggle('selected');
-    saveSettingsFromForm();
-  }));
+  document.querySelectorAll('.equipment').forEach(button => button.addEventListener('click', () => toggleDevice(button)));
+  document.querySelectorAll('.chip').forEach(button => button.addEventListener('click', () => togglePreference(button)));
   document.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => {
     const input = $(`#${button.dataset.step}`);
     input.value = Math.max(Number(input.min), Math.min(Number(input.max), Number(input.value) + Number(button.dataset.delta)));
@@ -904,6 +1112,15 @@ function setupEvents() {
   }));
   ['people', 'days', 'store', 'preferences'].forEach(id => $(`#${id}`).addEventListener('change', saveSettingsFromForm));
   $('#add-pantry-item').addEventListener('click', addPantryItem);
+  $('#pantry-photo-scan').addEventListener('click', () => {
+    if (!apiKey) {
+      $('#settings-dialog').showModal();
+      $('#settings-status').textContent = 'Bitte hinterlege zuerst deinen Groq-API-Key, um Fotos zu scannen.';
+      return;
+    }
+    $('#pantry-photo-input').click();
+  });
+  $('#pantry-photo-input').addEventListener('change', scanPantryPhotos);
   document.querySelectorAll('.pantry-entry input').forEach(input => input.addEventListener('keydown', event => {
     if (event.key === 'Enter') {
       event.preventDefault();
