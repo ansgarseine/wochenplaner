@@ -18,9 +18,10 @@
       li { padding: 14px 4px; border-bottom: 1px solid #dfe5dc; line-height: 1.45; }
       button { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; margin-top: 20px; padding: 0 18px; border: 0; border-radius: 6px; background: #316c42; color: white; font: inherit; font-weight: 700; cursor: pointer; }
       button:hover { background: #255635; }
+      button:disabled { opacity: .55; cursor: not-allowed; }
       button:focus-visible { outline: 3px solid #a9c99c; outline-offset: 3px; }
       #status { min-height: 1.5em; color: #55724d; }
-      .bring-app-button { width: 100%; min-height: 58px; margin: 0 0 24px; font-size: 17px; }
+      .bring-app-button, .share-button { width: 100%; min-height: 58px; margin: 0 0 12px; font-size: 17px; }
       .empty { color: #657067; }
       @media (max-width: 420px) { h1 { font-size: 32px; } }
     </style>
@@ -28,22 +29,25 @@
   <body>
     <main>
       <p class="eyebrow">MEIN KÜCHENPLANER</p>
-      <button id="open-bring-app" class="bring-app-button" type="button">📲 Jetzt in der Bring!-App öffnen</button>
-      <h1 id="title">Einkaufsliste</h1>
-      <p class="intro">Zutaten für den Import in Bring!</p>
+      <button id="open-bring-app" class="bring-app-button" type="button">🛒 Direkt hier in Bring! öffnen</button>
+      <button id="share-bring" class="share-button" type="button">📲 Link für Bring! teilen</button>
+      <h1 id="title">Bring!-Import</h1>
+      <p class="intro">Öffentlicher Rezeptlink für Bring!</p>
       <ul id="items" aria-label="Einkaufsartikel"></ul>
-      <button id="copy" type="button">Liste kopieren</button>
+      <button id="copy" type="button">Bring!-Link kopieren</button>
       <p id="status" role="status" aria-live="polite"></p>
     </main>
     <script>
       const params = new URLSearchParams(location.search);
-      const title = params.get('title')?.trim() || 'Meine Einkaufsliste';
+      const title = params.get('title')?.trim() || 'Kaufland-Wochenplan';
+      const rawUrl = params.get('rawUrl') || params.get('url') || '';
+      const peopleCount = Math.max(1, Number(params.get('people')) || 1);
       let ingredients = [];
       try {
         const parsed = JSON.parse(params.get('items') || '[]');
         if (Array.isArray(parsed)) ingredients = parsed.map(item => String(item).trim()).filter(Boolean);
       } catch (error) {
-        document.querySelector('#status').textContent = 'Die übermittelte Einkaufsliste ist ungültig.';
+        document.querySelector('#status').textContent = 'Die übermittelte Zutatenliste ist ungültig.';
       }
 
       document.title = `${title} | Bring!`;
@@ -62,42 +66,45 @@
         list.append(empty);
       }
 
-      const recipe = {
-        '@context': 'https://schema.org',
-        '@type': 'Recipe',
-        name: title,
-        recipeIngredient: ingredients
-      };
-      const jsonLd = document.createElement('script');
-      jsonLd.type = 'application/ld+json';
-      jsonLd.textContent = JSON.stringify(recipe);
-      document.head.append(jsonLd);
+      const bringUrl = rawUrl
+        ? `https://getbring.com?url=${encodeURIComponent(rawUrl)}&source=web&baseQuantity=${peopleCount}&requestedQuantity=${peopleCount}`
+        : '';
+      const openButton = document.querySelector('#open-bring-app');
+      const shareButton = document.querySelector('#share-bring');
+      const copyButton = document.querySelector('#copy');
+      openButton.disabled = !bringUrl;
+      shareButton.disabled = !bringUrl;
+      copyButton.disabled = !bringUrl;
+      if (!bringUrl) document.querySelector('#status').textContent = 'Für den Import-Link wird die Raw-URL des öffentlichen Rezept-Gists benötigt.';
 
-      document.querySelector('#open-bring-app').addEventListener('click', () => {
-        const recipeUrl = location.href;
-        const webDeeplink = `https://getbring.com?url=${encodeURIComponent(recipeUrl)}&source=web`;
+      openButton.addEventListener('click', () => {
+        if (!bringUrl) return;
         if (/Android/i.test(navigator.userAgent)) {
-          const intentUrl = `intent://getbring.com?url=${encodeURIComponent(recipeUrl)}&source=web#Intent;scheme=https;package=ch.publisheria.bring;S.browser_fallback_url=${encodeURIComponent(webDeeplink)};end`;
+          const bringLink = new URL(bringUrl);
+          const intentUrl = `intent://getbring.com${bringLink.search}#Intent;scheme=https;package=ch.publisheria.bring;S.browser_fallback_url=${encodeURIComponent(bringUrl)};end`;
           location.href = intentUrl;
           return;
         }
-        window.open(webDeeplink, '_blank', 'noopener,noreferrer');
+        window.open(bringUrl, '_blank', 'noopener,noreferrer');
+      });
+
+      shareButton.addEventListener('click', async () => {
+        if (!bringUrl) return;
+        try {
+          if (navigator.share) await navigator.share({ title, text: 'Öffne diesen vorbereiteten Bring!-Import:', url: bringUrl });
+          else window.open(`https://wa.me/?text=${encodeURIComponent(bringUrl)}`, '_blank', 'noopener,noreferrer');
+        } catch (error) {
+          if (error.name !== 'AbortError') document.querySelector('#status').textContent = 'Der Teilen-Dialog konnte nicht geöffnet werden.';
+        }
       });
 
       document.querySelector('#copy').addEventListener('click', async () => {
+        if (!bringUrl) return;
         try {
-          await navigator.clipboard.writeText(ingredients.join('\n'));
-          document.querySelector('#status').textContent = 'Einkaufsliste kopiert.';
+          await navigator.clipboard.writeText(bringUrl);
+          document.querySelector('#status').textContent = 'Bring!-Import-Link kopiert.';
         } catch (error) {
-          const field = document.createElement('textarea');
-          field.value = ingredients.join('\n');
-          field.style.position = 'fixed';
-          field.style.opacity = '0';
-          document.body.append(field);
-          field.select();
-          const copied = document.execCommand('copy');
-          field.remove();
-          document.querySelector('#status').textContent = copied ? 'Einkaufsliste kopiert.' : 'Kopieren ist in diesem Browser nicht verfügbar.';
+          document.querySelector('#status').textContent = 'Der Link konnte nicht kopiert werden.';
         }
       });
     </script>

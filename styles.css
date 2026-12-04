@@ -161,10 +161,12 @@ footer { display: flex; justify-content: space-between; gap: 10px; padding: 17px
 .notice { padding: 12px; border-radius: 11px; font-size: 11px; line-height: 1.55; }
 .notice-warn { margin-bottom: 17px; border: 1px solid #f0dfc8; background: #fff8ed; color: #695539; }
 .key-field { display: flex; gap: 7px; margin-bottom: 10px; }
-.key-field input { width: 100%; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.key-field input, .modal-body > input { width: 100%; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
 .modal-body > a { display: inline-block; font-size: 11px; color: var(--green); }
+.gist-token-label { margin-top: 18px; }
 .full-button { width: 100%; margin-top: 13px; }
 .full-button + .full-button { margin-top: 8px; }
+.bring-action { min-height: 54px; white-space: normal; }
 .text-button { display: block; margin: 12px auto 0; border: 0; background: transparent; color: #9d6251; font-size: 11px; }
 .status-text { min-height: 15px; margin: 8px 0 0; color: var(--green); font-size: 11px; text-align: center; }
 .recipe-modal .modal-body { padding-bottom: 25px; }

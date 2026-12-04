@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kuechenplaner-v13';
+const CACHE_NAME = 'kuechenplaner-v14';
 const APP_SHELL = ['./index.html', './bring.html', './styles.css', './app.js', './manifest.json', './icon-192.png', './icon-512.png', './favicon.png', './vendor/jspdf.umd.min.js'];
 
 self.addEventListener('install', event => {

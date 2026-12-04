@@ -152,20 +152,34 @@
     <dialog id="settings-dialog" class="modal">
       <form method="dialog" class="modal-head"><div><p class="eyebrow">DEIN ZUGANG</p><h2>Groq-Einstellungen</h2></div><button class="icon-button" aria-label="Schließen">✕</button></form>
       <div class="modal-body">
-        <div class="notice notice-warn"><strong>🔐 Dein API-Key ist ein Geheimnis.</strong><br>Er wird auf diesem Gerät gespeichert. Ein Familien-Link enthält den Key unverschlüsselt im Link – teile ihn nur mit vertrauten Personen. Groq kann den Key in deinem Namen nutzen. Für eine öffentliche Website ist ein Server-Proxy sicherer.</div>
+        <div class="notice notice-warn"><strong>🔐 Schlüssel bleiben Geheimnisse.</strong><br>Groq- und GitHub-Token werden auf diesem Gerät gespeichert. Familien-Links enthalten die eingerichteten Schlüssel im Link. Der Bring!-Import wird als öffentlicher GitHub-Gist veröffentlicht und ist über seine URL abrufbar.</div>
         <label for="api-key">Groq-API-Key</label>
         <div class="key-field"><input id="api-key" type="password" placeholder="gsk_…" autocomplete="off" spellcheck="false"><button id="toggle-key" class="secondary-button" type="button">Anzeigen</button></div>
         <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">Groq-API-Key erstellen ↗</a>
         <button class="primary-button full-button" id="save-key" type="button">Key auf diesem Gerät speichern</button>
-        <button class="secondary-button full-button" id="copy-family-link" type="button">🔗 Familien-Link mit Key kopieren</button>
+        <label class="gist-token-label" for="gist-token">GitHub Gist-Token (für Bring!-Import)</label>
+        <input id="gist-token" type="password" placeholder="ghp_… oder github_pat_…" autocomplete="off" spellcheck="false">
+        <a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=K%C3%BCchenplaner%20Bring%20Import" target="_blank" rel="noreferrer">GitHub-Token mit ausschließlich gist-Berechtigung erstellen ↗</a>
+        <button class="primary-button full-button" id="save-gist-token" type="button">Gist-Token auf diesem Gerät speichern</button>
+        <button class="secondary-button full-button" id="copy-family-link" type="button">🔗 Familien-Link mit Schlüsseln kopieren</button>
         <p id="settings-status" class="status-text" aria-live="polite"></p>
         <button class="text-button" id="remove-key" type="button">Gespeicherten Key entfernen</button>
+        <button class="text-button" id="remove-gist-token" type="button">Gespeicherten Gist-Token entfernen</button>
       </div>
     </dialog>
 
     <dialog id="recipe-dialog" class="modal recipe-modal">
       <div class="modal-head"><div><p class="eyebrow">AUS DEINER KÜCHE</p><h2 id="recipe-title">Rezept</h2></div><button class="icon-button" id="recipe-close" type="button" aria-label="Schließen">✕</button></div>
       <div class="modal-body" id="recipe-body"></div>
+    </dialog>
+
+    <dialog id="bring-dialog" class="modal">
+      <div class="modal-head"><div><p class="eyebrow">BRING!-IMPORT BEREIT</p><h2>Kaufland-Wochenplan</h2></div><button class="icon-button" id="bring-close" type="button" aria-label="Schließen">✕</button></div>
+      <div class="modal-body">
+        <p id="bring-link-status" class="helper">Das Rezept liegt als öffentlich abrufbarer GitHub-Gist bereit.</p>
+        <button class="primary-button full-button bring-action" id="bring-share" type="button">📲 Per WhatsApp / Teilen ans Handy senden</button>
+        <button class="secondary-button full-button bring-action" id="bring-open" type="button">🛒 Direkt hier in Bring! öffnen</button>
+      </div>
     </dialog>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
