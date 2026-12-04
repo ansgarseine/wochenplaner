@@ -948,61 +948,257 @@ function exportPDF({ shoppingOnly = false } = {}) {
     showPlanNotice('PDF-Export ist offline nicht geladen. Verbinde dich kurz mit dem Internet und versuche es erneut.');
     return;
   }
+  if (!shoppingOnly && !state.plan.length) {
+    showPlanNotice('Erstelle zuerst einen Wochenplan, damit ein PDF erzeugt werden kann.');
+    return;
+  }
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF();
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const addText = (text, x, y, maxWidth) => {
-    const lines = doc.splitTextToSize(text, maxWidth);
-    doc.text(lines, x, y);
-    return lines.length * 6;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  // Linker Rand etwas breiter, damit die Seiten gelocht und abgeheftet werden können.
+  const M = { left: 22, right: 15, top: 18, bottom: 20 };
+  const W = pageW - M.left - M.right;
+  const maxY = pageH - M.bottom;
+  const GREEN = [46, 111, 64], DARK = [38, 53, 42], GRAY = [102, 112, 104], SOFT = [234, 242, 230], LINE = [200, 212, 198], BOX = [246, 246, 242];
+  const PT = 0.3528;
+  doc.setLineHeightFactor(1.4);
+  const lh = size => size * PT * 1.4;
+
+  // Standard-Schrift kann keine Sonderzeichen (z. B. schmale Leerzeichen, Emojis) darstellen – diese würden Zeilen zerreißen.
+  const clean = value => String(value ?? '')
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+    .replace(/[\u2010-\u2012\u2212]/g, '-')
+    .replace(/[^\u0020-\u007E\u00A1-\u00FF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026\u20AC]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .trim();
+  const decimalComma = value => String(value ?? '').replace(/^(\d+)\.(\d+)$/, '$1,$2');
+  const wrap = (text, width, size, style = 'normal') => {
+    doc.setFont('helvetica', style);
+    doc.setFontSize(size);
+    return doc.splitTextToSize(clean(text), width);
   };
-  let y = 18;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.setTextColor(46, 111, 64);
-  doc.text(shoppingOnly ? 'Einkaufsliste' : 'Mein Wochenplan', 15, y);
-  y += 11;
-  doc.setTextColor(38, 53, 42);
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
+  const write = (lines, x, top, size, { style = 'normal', color = DARK, align = 'left' } = {}) => {
+    doc.setFont('helvetica', style);
+    doc.setFontSize(size);
+    doc.setTextColor(...color);
+    doc.text(lines, x, top + size * PT * 1.05, { align });
+  };
+
+  let y = M.top;
+  const newPage = () => { doc.addPage(); y = M.top; };
+  const need = height => { if (y + height > maxY) newPage(); };
+
+  const drawTitle = (title, subLines) => {
+    write(title, M.left, y, 22, { style: 'bold', color: GREEN });
+    y += 11;
+    doc.setDrawColor(...GREEN);
+    doc.setLineWidth(0.6);
+    doc.line(M.left, y, M.left + W, y);
+    y += 4;
+    subLines.forEach(line => {
+      write(line, M.left, y, 10, { color: GRAY });
+      y += lh(10);
+    });
+    y += 4;
+  };
+  const today = new Date().toLocaleDateString('de-DE');
+  const people = Math.max(1, Number(state.settings.people) || 1);
+
   if (!shoppingOnly) {
+    // ---------- Übersichtsseite ----------
     const total = state.plan.reduce((sum, meal) => sum + Number(meal.cost || 0), 0);
-    y += addText(`Geschätzter Einkauf: ${money(total)} von ${money(state.settings.budget)} Essensbudget`, 15, y, pageWidth - 30) + 3;
+    drawTitle('Mein Wochenplan', [
+      `Erstellt am ${today}  ·  ${people} ${people === 1 ? 'Person' : 'Personen'}  ·  ${state.plan.length} ${state.plan.length === 1 ? 'Gericht' : 'Gerichte'}`,
+      `Geschätzter Einkauf: ${money(total)} von ${money(state.settings.budget)} Essensbudget`
+    ]);
+    write('Übersicht', M.left, y, 13, { style: 'bold' });
+    y += 8;
+    const pad = 2;
+    const cols = [
+      { label: 'Tag', w: 24 },
+      { label: 'Gericht', w: 75 },
+      { label: 'Gerät', w: 40 },
+      { label: 'Zeit', w: 16, align: 'right' },
+      { label: 'Kosten', w: 18, align: 'right' }
+    ];
+    const colX = [];
+    cols.reduce((x, col, index) => { colX[index] = x; return x + col.w; }, M.left);
+    const drawCell = (text, index, top, size, opts = {}) => {
+      const col = cols[index];
+      const lines = Array.isArray(text) ? text : [text];
+      const x = col.align === 'right' ? colX[index] + col.w - pad : colX[index] + pad;
+      write(lines, x, top, size, { ...opts, align: col.align || 'left' });
+    };
+    const drawTableHead = () => {
+      doc.setFillColor(...GREEN);
+      doc.rect(M.left, y, W, 7, 'F');
+      cols.forEach((col, index) => drawCell(col.label, index, y + 1.8, 9, { style: 'bold', color: [255, 255, 255] }));
+      y += 7;
+    };
+    drawTableHead();
+    state.plan.forEach((meal, index) => {
+      const cells = [
+        wrap(meal.day, cols[0].w - 2 * pad, 9, 'bold'),
+        wrap(meal.title, cols[1].w - 2 * pad, 9),
+        wrap(meal.device || '', cols[2].w - 2 * pad, 9),
+        [meal.prepMinutes ? `${meal.prepMinutes} Min.` : '–'],
+        [money(meal.cost)]
+      ];
+      const rowH = Math.max(...cells.map(lines => lines.length)) * lh(9) + 3.4;
+      if (y + rowH > maxY) { newPage(); drawTableHead(); }
+      if (index % 2 === 0) { doc.setFillColor(...SOFT); doc.rect(M.left, y, W, rowH, 'F'); }
+      cells.forEach((lines, col) => drawCell(lines, col, y + 1.7, 9, { style: col === 0 ? 'bold' : 'normal', color: col === 0 ? GREEN : DARK }));
+      y += rowH;
+    });
+    need(9);
+    doc.setDrawColor(...GREEN);
+    doc.setLineWidth(0.4);
+    doc.line(M.left, y, M.left + W, y);
+    drawCell('Gesamt', 1, y + 2, 10, { style: 'bold' });
+    drawCell(money(total), 4, y + 2, 10, { style: 'bold' });
+    y += 9;
+
+    // ---------- Rezepte ----------
+    const airfryerLines = air => {
+      if (!air) return [];
+      const zone = (value, label) => value ? `${label}: ${value.temperatureC} °C  ·  ${value.minutes} Min.${value.items ? `  ·  ${value.items}` : ''}` : '';
+      if (air.fullChamber) return [`10L-Vollkammer ohne Trenner: ${air.temperatureC} °C  ·  ${air.minutes} Min.`, air.shake ? `Schütteln/Wenden: ${air.shake}` : ''].filter(Boolean);
+      return [zone(air.zone1, 'Zone 1'), zone(air.zone2, 'Zone 2'), air.syncFinish ? 'Sync-Finish: beide Zonen gleichzeitig fertig' : '', air.shake ? `Schütteln/Wenden: ${air.shake}` : ''].filter(Boolean);
+    };
+    const sectionHead = (label, top, dry) => {
+      if (!dry) {
+        write(label, M.left, top, 9, { style: 'bold', color: GREEN });
+        doc.setDrawColor(...LINE);
+        doc.setLineWidth(0.25);
+        doc.line(M.left, top + 5, M.left + W, top + 5);
+      }
+      return top + 7;
+    };
+    const drawMeal = (meal, top, dry) => {
+      let cy = top;
+      const dayW = 25;
+      const titleLines = wrap(meal.title, W - dayW - 6, 12.5, 'bold');
+      const barH = Math.max(10, titleLines.length * lh(12.5) + 5);
+      if (!dry) {
+        doc.setFillColor(...SOFT);
+        doc.rect(M.left, cy, W, barH, 'F');
+        doc.setFillColor(...GREEN);
+        doc.rect(M.left, cy, 1.6, barH, 'F');
+        write(clean(meal.day).toUpperCase(), M.left + 4.5, cy + (barH - lh(9)) / 2, 9, { style: 'bold', color: GREEN });
+        write(titleLines, M.left + dayW + 3, cy + (barH - titleLines.length * lh(12.5)) / 2, 12.5, { style: 'bold' });
+      }
+      cy += barH + 3;
+
+      const meta = [`Zeit: ${meal.prepMinutes ? `${meal.prepMinutes} Min.` : '–'}`, `Gerät: ${meal.device || 'Küche'}`, `Kosten: ${money(meal.cost)}`].join('    |    ');
+      const metaLines = wrap(meta, W, 9);
+      if (!dry) write(metaLines, M.left, cy, 9, { color: GRAY });
+      cy += metaLines.length * lh(9) + 2.5;
+
+      const air = meal.device === 'Cosori Dual TwinFry (Airfryer)' ? airfryerLines(meal.airfryer) : [];
+      if (air.length) {
+        const rows = air.flatMap(line => wrap(line, W - 7, 9));
+        const boxH = rows.length * lh(9) + 4;
+        if (!dry) {
+          doc.setFillColor(...BOX);
+          doc.setDrawColor(...LINE);
+          doc.setLineWidth(0.25);
+          doc.rect(M.left, cy, W, boxH, 'FD');
+          write(rows, M.left + 3.5, cy + 2, 9);
+        }
+        cy += boxH + 3;
+      }
+
+      cy = sectionHead('ZUTATEN', cy, dry);
+      const items = (meal.ingredients || []).map(item => clean([decimalComma(item.amount), item.unit, item.name].filter(part => part !== '' && part != null).join(' '))).filter(Boolean);
+      const colW = (W - 8) / 2;
+      const half = Math.ceil(items.length / 2);
+      let colHeights = [0, 0];
+      [items.slice(0, half), items.slice(half)].forEach((column, colIndex) => {
+        let colY = cy;
+        const x = M.left + colIndex * (colW + 8);
+        column.forEach(text => {
+          const lines = wrap(text, colW - 4.5, 9.5);
+          if (!dry) {
+            doc.setFillColor(...GREEN);
+            doc.circle(x + 1.2, colY + 2.1, 0.55, 'F');
+            write(lines, x + 4.5, colY, 9.5);
+          }
+          colY += lines.length * lh(9.5) + 0.9;
+        });
+        colHeights[colIndex] = colY - cy;
+      });
+      cy += Math.max(...colHeights, 0) + 3;
+
+      const steps = (meal.steps || []).map(step => clean(step).replace(/^\d+[.)]\s*/, '')).filter(Boolean);
+      if (steps.length) {
+        cy = sectionHead('ZUBEREITUNG', cy, dry);
+        steps.forEach((step, index) => {
+          const lines = wrap(step, W - 7, 9.5);
+          if (!dry) {
+            write(`${index + 1}.`, M.left, cy, 9.5, { style: 'bold', color: GREEN });
+            write(lines, M.left + 7, cy, 9.5);
+          }
+          cy += lines.length * lh(9.5) + 1.6;
+        });
+      }
+      return cy;
+    };
+    newPage();
     state.plan.forEach(meal => {
-      if (y > 270) { doc.addPage(); y = 18; }
-      doc.setFont('helvetica', 'bold');
-      doc.text(`${meal.day}: ${meal.title}`, 15, y);
-      y += 6;
-      doc.setFont('helvetica', 'normal');
-      y += addText(`${meal.prepMinutes} Min. · ${meal.device} · ${money(meal.cost)}`, 15, y, pageWidth - 30) + 2;
-      if (meal.device === 'Cosori Dual TwinFry (Airfryer)' && meal.airfryer) y += addText(formatAirfryer(meal.airfryer), 15, y, pageWidth - 30) + 2;
-      y += addText(`Zutaten: ${(meal.ingredients || []).map(item => [item.amount, item.unit, item.name].filter(Boolean).join(' ')).join(', ')}`, 15, y, pageWidth - 30) + 2;
-      y += addText(`Zubereitung: ${(meal.steps || []).join(' ')}`, 15, y, pageWidth - 30) + 5;
+      const height = drawMeal(meal, y, true) - y;
+      need(height);
+      y = drawMeal(meal, y, false) + 10;
     });
-    y += 3;
-    doc.setFont('helvetica', 'bold');
-    doc.text('Einkaufsliste', 15, y);
-    y += 7;
-  }
-  const groups = getPurchasableGroups();
-  if (!groups.length) {
-    if (y > 275) { doc.addPage(); y = 18; }
-    doc.setFont('helvetica', 'normal');
-    y += addText('Alles ist vorrätig oder bereits abgehakt – es sind keine Einkäufe nötig.', 15, y, pageWidth - 30);
-  }
-  groups.forEach(group => {
-    if (y > 275) { doc.addPage(); y = 18; }
-    doc.setFont('helvetica', 'bold');
-    doc.text(group.department, 15, y);
-    y += 6;
-    doc.setFont('helvetica', 'normal');
-    group.items.forEach(item => {
-      const amount = item.amounts.length ? ` — ${item.amounts.join(' + ')}` : '';
-      y += addText(`( ) ${item.name}${amount}`, 18, y, pageWidth - 33) + 1;
-      if (y > 280) { doc.addPage(); y = 18; }
+  } else {
+    // ---------- Einkaufsliste ----------
+    const groups = getPurchasableGroups();
+    const count = groups.reduce((sum, group) => sum + group.items.length, 0);
+    drawTitle('Einkaufsliste', [`Erstellt am ${today}  ·  ${count} ${count === 1 ? 'Artikel' : 'Artikel'} in ${groups.length} ${groups.length === 1 ? 'Bereich' : 'Bereichen'}`]);
+    if (!groups.length) {
+      write('Alles ist vorrätig oder bereits abgehakt – es sind keine Einkäufe nötig.', M.left, y, 10);
+    }
+    groups.forEach(group => {
+      need(7 + 7);
+      write(clean(group.department), M.left, y, 11.5, { style: 'bold', color: GREEN });
+      doc.setDrawColor(...GREEN);
+      doc.setLineWidth(0.4);
+      doc.line(M.left, y + 6, M.left + W, y + 6);
+      y += 8.5;
+      group.items.forEach(item => {
+        const amountLines = wrap(item.amounts.join(' + '), 55, 10);
+        const amountW = item.amounts.length ? Math.max(...amountLines.map(line => doc.getTextWidth(line))) : 0;
+        const nameLines = wrap(item.name, W - 8 - (amountW ? amountW + 5 : 0), 10);
+        const rowH = Math.max(nameLines.length, item.amounts.length ? amountLines.length : 1) * lh(10) + 2.2;
+        need(rowH);
+        doc.setDrawColor(...DARK);
+        doc.setLineWidth(0.3);
+        doc.rect(M.left, y + (rowH - 3.8) / 2, 3.8, 3.8);
+        write(nameLines, M.left + 8, y + 1.1, 10);
+        if (item.amounts.length) write(amountLines, M.left + W, y + 1.1, 10, { color: GRAY, align: 'right' });
+        doc.setDrawColor(...LINE);
+        doc.setLineWidth(0.15);
+        doc.line(M.left + 8, y + rowH, M.left + W, y + rowH);
+        y += rowH;
+      });
+      y += 5;
     });
-    y += 3;
-  });
+  }
+
+  // Fußzeile mit Seitenzahl auf jeder Seite
+  const pages = doc.getNumberOfPages();
+  const footerTitle = shoppingOnly ? 'Einkaufsliste' : 'Mein Wochenplan';
+  for (let page = 1; page <= pages; page += 1) {
+    doc.setPage(page);
+    doc.setDrawColor(...LINE);
+    doc.setLineWidth(0.2);
+    doc.line(M.left, pageH - 14, pageW - M.right, pageH - 14);
+    write(`${footerTitle}  ·  Mein Küchenplaner`, M.left, pageH - 12, 8, { color: GRAY });
+    write(`Seite ${page} von ${pages}`, pageW - M.right, pageH - 12, 8, { color: GRAY, align: 'right' });
+  }
+  doc.setProperties({ title: footerTitle, creator: 'Mein Küchenplaner' });
   doc.save(shoppingOnly ? 'einkaufsliste.pdf' : 'mein-wochenplan.pdf');
 }
 
