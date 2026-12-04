@@ -1055,8 +1055,14 @@ function sendToBring() {
   const importPage = new URL('./bring.html', location.href);
   importPage.searchParams.set('title', 'Meine Einkaufsliste');
   importPage.searchParams.set('items', JSON.stringify(items));
-  const deepLink = `https://getbring.com?url=${encodeURIComponent(importPage.href)}&source=web`;
-  window.open(deepLink, '_blank', 'noopener,noreferrer');
+  const recipeUrl = importPage.href;
+  const webDeeplink = `https://getbring.com?url=${encodeURIComponent(recipeUrl)}&source=web`;
+  if (/Android/i.test(navigator.userAgent)) {
+    const intentUrl = `intent://getbring.com?url=${encodeURIComponent(recipeUrl)}&source=web#Intent;scheme=https;package=ch.publisheria.bring;S.browser_fallback_url=${encodeURIComponent(webDeeplink)};end`;
+    window.location.href = intentUrl;
+    return;
+  }
+  window.open(webDeeplink, '_blank', 'noopener,noreferrer');
 }
 
 function setupEvents() {

@@ -19,8 +19,8 @@
       button { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; margin-top: 20px; padding: 0 18px; border: 0; border-radius: 6px; background: #316c42; color: white; font: inherit; font-weight: 700; cursor: pointer; }
       button:hover { background: #255635; }
       button:focus-visible { outline: 3px solid #a9c99c; outline-offset: 3px; }
-        button:focus-visible { outline: 3px solid #a9c99c; outline-offset: 3px; }
-        #status { min-height: 1.5em; color: #55724d; }
+      #status { min-height: 1.5em; color: #55724d; }
+      .bring-app-button { width: 100%; min-height: 58px; margin: 0 0 24px; font-size: 17px; }
       .empty { color: #657067; }
       @media (max-width: 420px) { h1 { font-size: 32px; } }
     </style>
@@ -28,6 +28,7 @@
   <body>
     <main>
       <p class="eyebrow">MEIN KÜCHENPLANER</p>
+      <button id="open-bring-app" class="bring-app-button" type="button">📲 Jetzt in der Bring!-App öffnen</button>
       <h1 id="title">Einkaufsliste</h1>
       <p class="intro">Zutaten für den Import in Bring!</p>
       <ul id="items" aria-label="Einkaufsartikel"></ul>
@@ -71,6 +72,17 @@
       jsonLd.type = 'application/ld+json';
       jsonLd.textContent = JSON.stringify(recipe);
       document.head.append(jsonLd);
+
+      document.querySelector('#open-bring-app').addEventListener('click', () => {
+        const recipeUrl = location.href;
+        const webDeeplink = `https://getbring.com?url=${encodeURIComponent(recipeUrl)}&source=web`;
+        if (/Android/i.test(navigator.userAgent)) {
+          const intentUrl = `intent://getbring.com?url=${encodeURIComponent(recipeUrl)}&source=web#Intent;scheme=https;package=ch.publisheria.bring;S.browser_fallback_url=${encodeURIComponent(webDeeplink)};end`;
+          location.href = intentUrl;
+          return;
+        }
+        window.open(webDeeplink, '_blank', 'noopener,noreferrer');
+      });
 
       document.querySelector('#copy').addEventListener('click', async () => {
         try {
