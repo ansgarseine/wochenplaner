@@ -1,5 +1,5 @@
-const CACHE_NAME = 'kuechenplaner-v11';
-const APP_SHELL = ['./index.html', './styles.css', './app.js', './manifest.json', './icon-192.png', './icon-512.png', './favicon.png', './vendor/jspdf.umd.min.js'];
+const CACHE_NAME = 'kuechenplaner-v12';
+const APP_SHELL = ['./index.html', './bring.html', './styles.css', './app.js', './manifest.json', './icon-192.png', './icon-512.png', './favicon.png', './vendor/jspdf.umd.min.js'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)));

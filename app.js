@@ -46,6 +46,8 @@ function readSavedState() {
 }
 
 const state = readSavedState();
+state.settings.equipment = [...new Set((Array.isArray(state.settings.equipment) ? state.settings.equipment : []).filter(item => EQUIPMENT.includes(item)))];
+if (!state.settings.equipment.length) state.settings.equipment = ['Herd & Pfanne'];
 let apiKey = localStorage.getItem('kuechenplaner-groq-key') || '';
 let toastTimer;
 const $ = selector => document.querySelector(selector);
@@ -1037,6 +1039,26 @@ function exportRecipeText() {
   copyText(getWhatsAppText()).then(() => notify('Einkaufsliste wurde kopiert – füge sie in WhatsApp ein.')).catch(error => showPlanNotice(error.message));
 }
 
+function sendToBring() {
+  if (!state.plan.length) {
+    showPlanNotice('Erstelle zuerst einen Wochenplan, damit deine Einkaufsliste gefüllt wird.');
+    return;
+  }
+  const items = getPurchasableGroups().flatMap(group => group.items).map(item => {
+    const amounts = item.amounts.map(amount => amount.replace(/^(\d+(?:[.,]\d+)?)\s+(g|kg|mg|ml|l)\b/i, '$1$2'));
+    return [amounts.join(' + '), item.name].filter(Boolean).join(' ');
+  });
+  if (!items.length) {
+    showPlanNotice('Alles ist vorrätig oder bereits abgehakt – es gibt nichts zu kaufen.');
+    return;
+  }
+  const importPage = new URL('./bring.html', location.href);
+  importPage.searchParams.set('title', 'Meine Einkaufsliste');
+  importPage.searchParams.set('items', JSON.stringify(items));
+  const deepLink = `https://getbring.com?url=${encodeURIComponent(importPage.href)}&source=web`;
+  window.open(deepLink, '_blank', 'noopener,noreferrer');
+}
+
 function setupEvents() {
   $('#plan-notice-close').addEventListener('click', () => { $('#plan-notice').hidden = true; });
   $('#settings-open').addEventListener('click', () => { $('#api-key').value = apiKey; $('#settings-dialog').showModal(); });
@@ -1157,6 +1179,7 @@ function setupEvents() {
     if (event.target.closest('#pdf-export')) { exportPDF(); return; }
     if (event.target.closest('#shopping-pdf')) { exportPDF({ shoppingOnly: true }); return; }
     if (event.target.closest('#whatsapp-export')) { exportRecipeText(); return; }
+    if (event.target.closest('#bring-export')) { sendToBring(); return; }
     const card = event.target.closest('[data-meal-card]');
     if (card && !event.target.closest('button')) { openRecipe(findMeal(card.dataset.mealCard)); return; }
     const favorite = event.target.closest('[data-favorite]');
