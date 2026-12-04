@@ -167,6 +167,7 @@ footer { display: flex; justify-content: space-between; gap: 10px; padding: 17px
 .full-button { width: 100%; margin-top: 13px; }
 .full-button + .full-button { margin-top: 8px; }
 .bring-action { min-height: 54px; white-space: normal; }
+.bring-action[aria-disabled="true"] { opacity: .55; pointer-events: none; }
 .text-button { display: block; margin: 12px auto 0; border: 0; background: transparent; color: #9d6251; font-size: 11px; }
 .status-text { min-height: 15px; margin: 8px 0 0; color: var(--green); font-size: 11px; text-align: center; }
 .recipe-modal .modal-body { padding-bottom: 25px; }

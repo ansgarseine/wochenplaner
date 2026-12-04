@@ -51,7 +51,8 @@ if (!state.settings.equipment.length) state.settings.equipment = ['Herd & Pfanne
 let apiKey = localStorage.getItem('kuechenplaner-groq-key') || '';
 let githubToken = localStorage.getItem('kuechenplaner-github-token') || localStorage.getItem('kuechenplaner-gist-token') || '';
 let toastTimer;
-let bringDeepLink = '';
+let liveRecipeUrl = '';
+let bringDeeplink = '';
 const $ = selector => document.querySelector(selector);
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const money = value => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(value) || 0);
@@ -1041,14 +1042,15 @@ function exportRecipeText() {
   copyText(getWhatsAppText()).then(() => notify('Einkaufsliste wurde kopiert – füge sie in WhatsApp ein.')).catch(error => showPlanNotice(error.message));
 }
 
-function createBringRecipeHtml(items, peopleCount) {
+function createBringRecipeHtml(items, peopleCount, buildId) {
   const recipe = {
     '@context': 'https://schema.org',
     '@type': 'Recipe',
     name: 'Kaufland-Wochenplan',
     author: { '@type': 'Organization', name: 'Mein Küchenplaner' },
     recipeYield: `${peopleCount} Portionen`,
-    recipeIngredient: items
+    recipeIngredient: items,
+    recipeInstructions: [{ '@type': 'HowToStep', text: 'Übernimm die aufgeführten Zutaten in deine Bring!-Einkaufsliste.' }]
   };
   const jsonLd = JSON.stringify(recipe).replace(/</g, '\\u003c');
   const ingredients = items.map(item => `<li>${escapeHTML(item)}</li>`).join('');
@@ -1057,6 +1059,7 @@ function createBringRecipeHtml(items, peopleCount) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="build-id" content="${buildId}">
   <title>Kaufland-Wochenplan</title>
   <script type="application/ld+json">${jsonLd}</script>
 </head>
@@ -1073,6 +1076,27 @@ function encodeBase64UTF8(value) {
   let binary = '';
   bytes.forEach(byte => { binary += String.fromCharCode(byte); });
   return btoa(binary);
+}
+
+async function waitForRecipeOnPages(buildId) {
+  const recipePath = 'https://ansgarseine.github.io/wochenplaner/rezept.html';
+  const deadline = Date.now() + 35000;
+  const marker = `<meta name="build-id" content="${buildId}">`;
+  while (Date.now() < deadline) {
+    const controller = new AbortController();
+    const requestTimeout = setTimeout(() => controller.abort(), Math.min(2500, deadline - Date.now()));
+    try {
+      const response = await fetch(`${recipePath}?v=${Date.now()}`, { cache: 'no-store', signal: controller.signal });
+      if (response.ok && (await response.text()).includes(marker)) return `${recipePath}?v=${buildId}`;
+    } catch (error) {
+      if (error.name !== 'AbortError') console.warn('GitHub Pages ist für den Rezept-Check noch nicht erreichbar.', error);
+    } finally {
+      clearTimeout(requestTimeout);
+    }
+    const remaining = deadline - Date.now();
+    if (remaining > 0) await new Promise(resolve => setTimeout(resolve, Math.min(3000, remaining)));
+  }
+  throw new Error('Das Rezept wurde nach 35 Sekunden noch nicht auf GitHub Pages veröffentlicht. Bitte versuche es erneut.');
 }
 
 async function sendToBring() {
@@ -1097,6 +1121,9 @@ async function sendToBring() {
   const button = $('#bring-export');
   button.disabled = true;
   button.textContent = 'Rezept wird veröffentlicht …';
+  $('#bring-share').disabled = true;
+  $('#bring-whatsapp').disabled = true;
+  $('#bring-link-status').textContent = 'Rezept wird auf GitHub Pages veröffentlicht …';
   try {
     const personenAnzahl = Math.max(1, Number(state.settings.people) || 1);
     const apiUrl = 'https://api.github.com/repos/ansgarseine/wochenplaner/contents/rezept.html';
@@ -1114,24 +1141,32 @@ async function sendToBring() {
       const currentError = await currentResponse.json().catch(() => ({}));
       throw new Error(currentError.message || `rezept.html konnte nicht geprüft werden (HTTP ${currentResponse.status}).`);
     }
-    const pagesRecipeUrl = `https://ansgarseine.github.io/wochenplaner/rezept.html?v=${Date.now()}`;
+    const buildId = String(Date.now());
     const response = await fetch(apiUrl, {
       method: 'PUT',
       headers,
       body: JSON.stringify({
         message: 'Aktualisiere Bring!-Rezept aus dem Küchenplaner',
-        content: encodeBase64UTF8(createBringRecipeHtml(items, personenAnzahl)),
+        content: encodeBase64UTF8(createBringRecipeHtml(items, personenAnzahl, buildId)),
         branch: 'main',
         ...(sha ? { sha } : {})
       })
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.message || `rezept.html konnte nicht aktualisiert werden (HTTP ${response.status}). Prüfe den public_repo-Schreibzugriff des Tokens.`);
-    bringDeepLink = 'https://getbring.com' + encodeURIComponent(pagesRecipeUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl;
-    $('#bring-link-status').textContent = 'Das statische Rezept wurde auf GitHub Pages aktualisiert. Du kannst den Bring!-Link ans Handy teilen oder hier öffnen.';
+    $('#bring-link-status').textContent = 'Veröffentliche Einkaufsliste für Bring! (ca. 20 Sek.)…';
     $('#bring-dialog').showModal();
+    liveRecipeUrl = await waitForRecipeOnPages(buildId);
+    bringDeeplink = 'https://getbring.com' + encodeURIComponent(liveRecipeUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl;
+    $('#bring-share').disabled = false;
+    $('#bring-whatsapp').disabled = false;
+    const openLink = $('#bring-open');
+    openLink.href = bringDeeplink;
+    openLink.removeAttribute('aria-disabled');
+    $('#bring-link-status').textContent = 'Die Einkaufsliste ist live und bereit für Bring!. Du kannst sie teilen oder direkt öffnen.';
   } catch (error) {
-    console.error('Das GitHub-Pages-Rezept konnte nicht aktualisiert werden.', error);
+    console.error('Das GitHub-Pages-Rezept konnte nicht veröffentlicht werden.', error);
+    $('#bring-link-status').textContent = error.message || 'Die Veröffentlichung ist fehlgeschlagen.';
     showPlanNotice(`Bring!-Import konnte nicht vorbereitet werden: ${error.message || String(error)}`);
   } finally {
     button.disabled = false;
@@ -1139,24 +1174,22 @@ async function sendToBring() {
   }
 }
 
-async function shareBringLink() {
-  if (!bringDeepLink) return;
-  const title = 'Kaufland-Einkaufsliste für Bring!';
-  const text = `Hier die Einkaufsliste direkt für Bring!: ${bringDeepLink}`;
-  if (navigator.share) {
-    try {
-      await navigator.share({ title, text });
-      return;
-    } catch (error) {
-      if (error.name === 'AbortError') return;
-      console.error('Der Teilen-Dialog konnte nicht geöffnet werden.', error);
-    }
+async function shareLiveRecipe() {
+  if (!liveRecipeUrl || !navigator.share) {
+    $('#bring-link-status').textContent = 'Das System-Teilen ist auf diesem Gerät nicht verfügbar.';
+    return;
   }
-  window.location.href = `whatsapp://send?text=${encodeURIComponent(text)}`;
+  try {
+    await navigator.share({ title: 'Kaufland-Wochenplan', url: liveRecipeUrl });
+  } catch (error) {
+    if (error.name !== 'AbortError') $('#bring-link-status').textContent = 'Der Teilen-Dialog konnte nicht geöffnet werden.';
+  }
 }
 
-function openBringLink() {
-  if (bringDeepLink) window.location.href = bringDeepLink;
+function shareBringOnWhatsApp() {
+  if (!bringDeeplink) return;
+  const text = `Kaufland-Einkaufsliste für Bring!: ${bringDeeplink}`;
+  window.location.href = `whatsapp://send?text=${encodeURIComponent(text)}`;
 }
 
 function setupEvents() {
@@ -1216,8 +1249,8 @@ function setupEvents() {
   });
   $('#recipe-close').addEventListener('click', () => $('#recipe-dialog').close());
   $('#bring-close').addEventListener('click', () => $('#bring-dialog').close());
-  $('#bring-share').addEventListener('click', shareBringLink);
-  $('#bring-open').addEventListener('click', openBringLink);
+  $('#bring-share').addEventListener('click', shareLiveRecipe);
+  $('#bring-whatsapp').addEventListener('click', shareBringOnWhatsApp);
 
   document.querySelectorAll('[data-preset]').forEach(button => button.addEventListener('click', () => {
     const preset = PRESETS[button.dataset.preset];
