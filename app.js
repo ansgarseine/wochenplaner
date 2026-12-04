@@ -1105,7 +1105,7 @@ async function sendToBring() {
     return;
   }
   const items = getPurchasableGroups().flatMap(group => group.items).map(item => {
-    const amounts = item.amounts.map(amount => amount.replace(/^(\d+(?:[.,]\d+)?)\s+(g|kg|mg|ml|l)\b/i, '$1$2'));
+    const amounts = item.amounts.map(amount => amount.replace(/^(\d{1,3})\.(\d{3})(?=\s*(?:g|ml)\b)/i, '$1$2').replace(/^(\d+(?:[.,]\d+)?)\s+(g|kg|mg|ml|l)\b/i, '$1$2'));
     return [amounts.join(' + '), item.name].filter(Boolean).join(' ');
   });
   if (!items.length) {
@@ -1157,7 +1157,7 @@ async function sendToBring() {
     $('#bring-link-status').textContent = 'Veröffentliche Einkaufsliste für Bring! (ca. 20 Sek.)…';
     $('#bring-dialog').showModal();
     liveRecipeUrl = await waitForRecipeOnPages(buildId);
-    bringDeeplink = 'https://getbring.com' + encodeURIComponent(liveRecipeUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl;
+    bringDeeplink = 'https://api.getbring.com/rest/bringrecipes/deeplink?url=' + encodeURIComponent(liveRecipeUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl;
     $('#bring-share').disabled = false;
     $('#bring-whatsapp').disabled = false;
     const openLink = $('#bring-open');

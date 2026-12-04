@@ -67,7 +67,7 @@
       }
 
       const bringUrl = pagesRecipeUrl
-        ? 'https://getbring.com' + encodeURIComponent(pagesRecipeUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl
+        ? 'https://api.getbring.com/rest/bringrecipes/deeplink?url=' + encodeURIComponent(pagesRecipeUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl
         : '';
       const openButton = document.querySelector('#open-bring-app');
       const shareButton = document.querySelector('#share-bring');
