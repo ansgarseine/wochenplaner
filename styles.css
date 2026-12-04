@@ -163,7 +163,7 @@ footer { display: flex; justify-content: space-between; gap: 10px; padding: 17px
 .key-field { display: flex; gap: 7px; margin-bottom: 10px; }
 .key-field input, .modal-body > input { width: 100%; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
 .modal-body > a { display: inline-block; font-size: 11px; color: var(--green); }
-.gist-token-label { margin-top: 18px; }
+.github-token-label { margin-top: 18px; }
 .full-button { width: 100%; margin-top: 13px; }
 .full-button + .full-button { margin-top: 8px; }
 .bring-action { min-height: 54px; white-space: normal; }

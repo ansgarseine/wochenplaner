@@ -40,7 +40,7 @@
     <script>
       const params = new URLSearchParams(location.search);
       const title = params.get('title')?.trim() || 'Kaufland-Wochenplan';
-      const rawUrl = params.get('rawUrl') || params.get('url') || '';
+      const pagesRecipeUrl = params.get('pagesRecipeUrl') || params.get('rawUrl') || params.get('url') || '';
       const personenAnzahl = Math.max(1, Number(params.get('people')) || 1);
       let ingredients = [];
       try {
@@ -66,8 +66,8 @@
         list.append(empty);
       }
 
-      const bringUrl = rawUrl
-        ? 'https://getbring.com' + encodeURIComponent(rawUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl
+      const bringUrl = pagesRecipeUrl
+        ? 'https://getbring.com' + encodeURIComponent(pagesRecipeUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl
         : '';
       const openButton = document.querySelector('#open-bring-app');
       const shareButton = document.querySelector('#share-bring');
@@ -79,21 +79,17 @@
 
       openButton.addEventListener('click', () => {
         if (!bringUrl) return;
-        if (/Android/i.test(navigator.userAgent)) {
-          const intentUrl = `intent://getbring.com${bringUrl.slice('https://getbring.com'.length)}#Intent;scheme=https;package=ch.publisheria.bring;S.browser_fallback_url=${encodeURIComponent(bringUrl)};end`;
-          location.href = intentUrl;
-          return;
-        }
-        window.open(bringUrl, '_blank', 'noopener,noreferrer');
+        location.href = bringUrl;
       });
 
       shareButton.addEventListener('click', async () => {
         if (!bringUrl) return;
+        const shareText = `Hier die Einkaufsliste direkt für Bring!: ${bringUrl}`;
         try {
-          if (navigator.share) await navigator.share({ title, text: 'Öffne diesen vorbereiteten Bring!-Import:', url: bringUrl });
-          else window.open(`https://wa.me/?text=${encodeURIComponent(bringUrl)}`, '_blank', 'noopener,noreferrer');
+          if (navigator.share) await navigator.share({ title: 'Kaufland-Einkaufsliste für Bring!', text: shareText });
+          else location.href = `whatsapp://send?text=${encodeURIComponent(shareText)}`;
         } catch (error) {
-          if (error.name !== 'AbortError') document.querySelector('#status').textContent = 'Der Teilen-Dialog konnte nicht geöffnet werden.';
+          if (error.name !== 'AbortError') location.href = `whatsapp://send?text=${encodeURIComponent(shareText)}`;
         }
       });
 

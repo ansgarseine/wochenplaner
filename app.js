@@ -49,7 +49,7 @@ const state = readSavedState();
 state.settings.equipment = [...new Set((Array.isArray(state.settings.equipment) ? state.settings.equipment : []).filter(item => EQUIPMENT.includes(item)))];
 if (!state.settings.equipment.length) state.settings.equipment = ['Herd & Pfanne'];
 let apiKey = localStorage.getItem('kuechenplaner-groq-key') || '';
-let gistToken = localStorage.getItem('kuechenplaner-gist-token') || '';
+let githubToken = localStorage.getItem('kuechenplaner-github-token') || localStorage.getItem('kuechenplaner-gist-token') || '';
 let toastTimer;
 let bringDeepLink = '';
 const $ = selector => document.querySelector(selector);
@@ -1068,6 +1068,13 @@ function createBringRecipeHtml(items, peopleCount) {
 </html>`;
 }
 
+function encodeBase64UTF8(value) {
+  const bytes = new TextEncoder().encode(value);
+  let binary = '';
+  bytes.forEach(byte => { binary += String.fromCharCode(byte); });
+  return btoa(binary);
+}
+
 async function sendToBring() {
   if (!state.plan.length) {
     showPlanNotice('Erstelle zuerst einen Wochenplan, damit deine Einkaufsliste gefüllt wird.');
@@ -1081,10 +1088,10 @@ async function sendToBring() {
     showPlanNotice('Alles ist vorrätig oder bereits abgehakt – es gibt nichts zu kaufen.');
     return;
   }
-  if (!gistToken) {
+  if (!githubToken) {
     $('#settings-dialog').showModal();
-    $('#settings-status').textContent = 'Hinterlege einen GitHub Gist-Token mit gist-Berechtigung, um das statische Rezept zu veröffentlichen.';
-    $('#gist-token').focus();
+    $('#settings-status').textContent = 'Hinterlege einen GitHub-Token mit public_repo-Schreibberechtigung, um das Rezept auf GitHub Pages zu veröffentlichen.';
+    $('#github-token').focus();
     return;
   }
   const button = $('#bring-export');
@@ -1092,29 +1099,39 @@ async function sendToBring() {
   button.textContent = 'Rezept wird veröffentlicht …';
   try {
     const personenAnzahl = Math.max(1, Number(state.settings.people) || 1);
-    const response = await fetch('https://api.github.com/gists', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${gistToken}`,
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        'Content-Type': 'application/json'
-      },
+    const apiUrl = 'https://api.github.com/repos/ansgarseine/wochenplaner/contents/rezept.html';
+    const headers = {
+      Authorization: `Bearer ${githubToken}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Content-Type': 'application/json'
+    };
+    const currentResponse = await fetch(`${apiUrl}?ref=main`, { headers });
+    let sha = '';
+    if (currentResponse.ok) {
+      sha = (await currentResponse.json()).sha || '';
+    } else if (currentResponse.status !== 404) {
+      const currentError = await currentResponse.json().catch(() => ({}));
+      throw new Error(currentError.message || `rezept.html konnte nicht geprüft werden (HTTP ${currentResponse.status}).`);
+    }
+    const pagesRecipeUrl = `https://ansgarseine.github.io/wochenplaner/rezept.html?v=${Date.now()}`;
+    const response = await fetch(apiUrl, {
+      method: 'PUT',
+      headers,
       body: JSON.stringify({
-        description: 'Bring!-Import: Kaufland-Wochenplan',
-        public: true,
-        files: { 'rezept.html': { content: createBringRecipeHtml(items, personenAnzahl) } }
+        message: 'Aktualisiere Bring!-Rezept aus dem Küchenplaner',
+        content: encodeBase64UTF8(createBringRecipeHtml(items, personenAnzahl)),
+        branch: 'main',
+        ...(sha ? { sha } : {})
       })
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.message || `GitHub-Gist konnte nicht erstellt werden (HTTP ${response.status}).`);
-    const rawUrl = result.files?.['rezept.html']?.raw_url;
-    if (!rawUrl) throw new Error('GitHub hat keine Raw-URL für das Rezept zurückgegeben.');
-    bringDeepLink = 'https://getbring.com' + encodeURIComponent(rawUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl;
-    $('#bring-link-status').textContent = 'Das Rezept ist öffentlich abrufbar. Du kannst den Bring!-Link ans Handy teilen oder hier öffnen.';
+    if (!response.ok) throw new Error(result.message || `rezept.html konnte nicht aktualisiert werden (HTTP ${response.status}). Prüfe den public_repo-Schreibzugriff des Tokens.`);
+    bringDeepLink = 'https://getbring.com' + encodeURIComponent(pagesRecipeUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl;
+    $('#bring-link-status').textContent = 'Das statische Rezept wurde auf GitHub Pages aktualisiert. Du kannst den Bring!-Link ans Handy teilen oder hier öffnen.';
     $('#bring-dialog').showModal();
   } catch (error) {
-    console.error('Der öffentliche Bring!-Gist konnte nicht erstellt werden.', error);
+    console.error('Das GitHub-Pages-Rezept konnte nicht aktualisiert werden.', error);
     showPlanNotice(`Bring!-Import konnte nicht vorbereitet werden: ${error.message || String(error)}`);
   } finally {
     button.disabled = false;
@@ -1124,35 +1141,29 @@ async function sendToBring() {
 
 async function shareBringLink() {
   if (!bringDeepLink) return;
-  const title = 'Kaufland-Wochenplan in Bring!';
-  const text = 'Öffne diesen vorbereiteten Bring!-Import:';
+  const title = 'Kaufland-Einkaufsliste für Bring!';
+  const text = `Hier die Einkaufsliste direkt für Bring!: ${bringDeepLink}`;
   if (navigator.share) {
     try {
-      await navigator.share({ title, text, url: bringDeepLink });
+      await navigator.share({ title, text });
       return;
     } catch (error) {
       if (error.name === 'AbortError') return;
       console.error('Der Teilen-Dialog konnte nicht geöffnet werden.', error);
     }
   }
-  window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${bringDeepLink}`)}`, '_blank', 'noopener,noreferrer');
+  window.location.href = `whatsapp://send?text=${encodeURIComponent(text)}`;
 }
 
 function openBringLink() {
-  if (!bringDeepLink) return;
-  if (!/Android/i.test(navigator.userAgent)) {
-    window.open(bringDeepLink, '_blank', 'noopener,noreferrer');
-    return;
-  }
-  const intentUrl = `intent://getbring.com${bringDeepLink.slice('https://getbring.com'.length)}#Intent;scheme=https;package=ch.publisheria.bring;S.browser_fallback_url=${encodeURIComponent(bringDeepLink)};end`;
-  window.location.href = intentUrl;
+  if (bringDeepLink) window.location.href = bringDeepLink;
 }
 
 function setupEvents() {
   $('#plan-notice-close').addEventListener('click', () => { $('#plan-notice').hidden = true; });
   $('#settings-open').addEventListener('click', () => {
     $('#api-key').value = apiKey;
-    $('#gist-token').value = gistToken;
+    $('#github-token').value = githubToken;
     $('#settings-dialog').showModal();
   });
   $('#toggle-key').addEventListener('click', toggleKey);
@@ -1178,26 +1189,28 @@ function setupEvents() {
     clearPlanNotice();
     $('#settings-status').textContent = 'Der gespeicherte Key wurde entfernt.';
   });
-  $('#save-gist-token').addEventListener('click', () => {
-    gistToken = $('#gist-token').value.trim();
-    if (gistToken) localStorage.setItem('kuechenplaner-gist-token', gistToken);
-    else localStorage.removeItem('kuechenplaner-gist-token');
-    $('#settings-status').textContent = gistToken
-      ? 'GitHub Gist-Token wurde auf diesem Gerät gespeichert.'
-      : 'Kein GitHub Gist-Token gespeichert.';
-  });
-  $('#remove-gist-token').addEventListener('click', () => {
-    gistToken = '';
+  $('#save-github-token').addEventListener('click', () => {
+    githubToken = $('#github-token').value.trim();
+    if (githubToken) localStorage.setItem('kuechenplaner-github-token', githubToken);
+    else localStorage.removeItem('kuechenplaner-github-token');
     localStorage.removeItem('kuechenplaner-gist-token');
-    $('#gist-token').value = '';
-    $('#settings-status').textContent = 'Der gespeicherte Gist-Token wurde entfernt.';
+    $('#settings-status').textContent = githubToken
+      ? 'GitHub-Token wurde auf diesem Gerät gespeichert.'
+      : 'Kein GitHub-Token gespeichert.';
+  });
+  $('#remove-github-token').addEventListener('click', () => {
+    githubToken = '';
+    localStorage.removeItem('kuechenplaner-github-token');
+    localStorage.removeItem('kuechenplaner-gist-token');
+    $('#github-token').value = '';
+    $('#settings-status').textContent = 'Der gespeicherte GitHub-Token wurde entfernt.';
   });
   $('#copy-family-link').addEventListener('click', () => {
-    if (!apiKey && !gistToken) { $('#settings-status').textContent = 'Speichere zuerst einen Groq- oder Gist-Token.'; return; }
+    if (!apiKey && !githubToken) { $('#settings-status').textContent = 'Speichere zuerst einen Groq- oder GitHub-Token.'; return; }
     const url = new URL(location.href);
     const sharedKeys = new URLSearchParams();
     if (apiKey) sharedKeys.set('key', apiKey);
-    if (gistToken) sharedKeys.set('gist', gistToken);
+    if (githubToken) sharedKeys.set('gist', githubToken);
     url.hash = sharedKeys.toString();
     copyText(url.href).then(() => { $('#settings-status').textContent = 'Familien-Link kopiert. Achtung: Der Link enthält eingerichtete Schlüssel.'; }).catch(error => { $('#settings-status').textContent = error.message; });
   });
@@ -1335,7 +1348,7 @@ function captureSharedKey() {
   try {
     const sharedKeys = new URLSearchParams(location.hash.slice(1));
     const sharedKey = sharedKeys.get('key') || '';
-    const sharedGistToken = sharedKeys.get('gist') || '';
+    const sharedGitHubToken = sharedKeys.get('gist') || sharedKeys.get('github') || '';
     let imported = false;
     if (sharedKey) {
       apiKey = sharedKey;
@@ -1343,16 +1356,17 @@ function captureSharedKey() {
       clearPlanNotice();
       imported = true;
     }
-    if (sharedGistToken) {
-      gistToken = sharedGistToken;
-      localStorage.setItem('kuechenplaner-gist-token', sharedGistToken);
-      $('#gist-token').value = sharedGistToken;
+    if (sharedGitHubToken) {
+      githubToken = sharedGitHubToken;
+      localStorage.setItem('kuechenplaner-github-token', sharedGitHubToken);
+      localStorage.removeItem('kuechenplaner-gist-token');
+      $('#github-token').value = sharedGitHubToken;
       imported = true;
     }
     if (!imported) return;
-    notify(sharedKey && sharedGistToken
-      ? 'Groq- und Gist-Token aus dem Familien-Link gespeichert.'
-      : sharedKey ? 'Groq-Key aus dem Familien-Link gespeichert.' : 'Gist-Token aus dem Familien-Link gespeichert.');
+    notify(sharedKey && sharedGitHubToken
+      ? 'Groq- und GitHub-Token aus dem Familien-Link gespeichert.'
+      : sharedKey ? 'Groq-Key aus dem Familien-Link gespeichert.' : 'GitHub-Token aus dem Familien-Link gespeichert.');
   } catch (error) {
     console.error('Die Schlüssel im Link konnten nicht verarbeitet werden.', error);
     showPlanNotice('Die Schlüssel im Familien-Link konnten nicht gelesen werden.');
