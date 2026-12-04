@@ -41,7 +41,7 @@
       const params = new URLSearchParams(location.search);
       const title = params.get('title')?.trim() || 'Kaufland-Wochenplan';
       const rawUrl = params.get('rawUrl') || params.get('url') || '';
-      const peopleCount = Math.max(1, Number(params.get('people')) || 1);
+      const personenAnzahl = Math.max(1, Number(params.get('people')) || 1);
       let ingredients = [];
       try {
         const parsed = JSON.parse(params.get('items') || '[]');
@@ -67,7 +67,7 @@
       }
 
       const bringUrl = rawUrl
-        ? `https://getbring.com?url=${encodeURIComponent(rawUrl)}&source=web&baseQuantity=${peopleCount}&requestedQuantity=${peopleCount}`
+        ? 'https://getbring.com' + encodeURIComponent(rawUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl
         : '';
       const openButton = document.querySelector('#open-bring-app');
       const shareButton = document.querySelector('#share-bring');
@@ -80,8 +80,7 @@
       openButton.addEventListener('click', () => {
         if (!bringUrl) return;
         if (/Android/i.test(navigator.userAgent)) {
-          const bringLink = new URL(bringUrl);
-          const intentUrl = `intent://getbring.com${bringLink.search}#Intent;scheme=https;package=ch.publisheria.bring;S.browser_fallback_url=${encodeURIComponent(bringUrl)};end`;
+          const intentUrl = `intent://getbring.com${bringUrl.slice('https://getbring.com'.length)}#Intent;scheme=https;package=ch.publisheria.bring;S.browser_fallback_url=${encodeURIComponent(bringUrl)};end`;
           location.href = intentUrl;
           return;
         }

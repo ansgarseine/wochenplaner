@@ -1091,7 +1091,7 @@ async function sendToBring() {
   button.disabled = true;
   button.textContent = 'Rezept wird veröffentlicht …';
   try {
-    const peopleCount = Math.max(1, Number(state.settings.people) || 1);
+    const personenAnzahl = Math.max(1, Number(state.settings.people) || 1);
     const response = await fetch('https://api.github.com/gists', {
       method: 'POST',
       headers: {
@@ -1103,14 +1103,14 @@ async function sendToBring() {
       body: JSON.stringify({
         description: 'Bring!-Import: Kaufland-Wochenplan',
         public: true,
-        files: { 'rezept.html': { content: createBringRecipeHtml(items, peopleCount) } }
+        files: { 'rezept.html': { content: createBringRecipeHtml(items, personenAnzahl) } }
       })
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.message || `GitHub-Gist konnte nicht erstellt werden (HTTP ${response.status}).`);
     const rawUrl = result.files?.['rezept.html']?.raw_url;
     if (!rawUrl) throw new Error('GitHub hat keine Raw-URL für das Rezept zurückgegeben.');
-    bringDeepLink = `https://getbring.com?url=${encodeURIComponent(rawUrl)}&source=web&baseQuantity=${peopleCount}&requestedQuantity=${peopleCount}`;
+    bringDeepLink = 'https://getbring.com' + encodeURIComponent(rawUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl;
     $('#bring-link-status').textContent = 'Das Rezept ist öffentlich abrufbar. Du kannst den Bring!-Link ans Handy teilen oder hier öffnen.';
     $('#bring-dialog').showModal();
   } catch (error) {
@@ -1144,8 +1144,7 @@ function openBringLink() {
     window.open(bringDeepLink, '_blank', 'noopener,noreferrer');
     return;
   }
-  const bringUrl = new URL(bringDeepLink);
-  const intentUrl = `intent://getbring.com${bringUrl.search}#Intent;scheme=https;package=ch.publisheria.bring;S.browser_fallback_url=${encodeURIComponent(bringDeepLink)};end`;
+  const intentUrl = `intent://getbring.com${bringDeepLink.slice('https://getbring.com'.length)}#Intent;scheme=https;package=ch.publisheria.bring;S.browser_fallback_url=${encodeURIComponent(bringDeepLink)};end`;
   window.location.href = intentUrl;
 }
 
