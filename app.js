@@ -266,7 +266,7 @@ function renderPlan() {
       <div class="meal-top"><div><p class="meal-day">${escapeHTML(meal.day || `TAG ${index + 1}`)}</p><h3>${escapeHTML(meal.title)}</h3><p class="meal-desc">${escapeHTML(meal.description || '')}</p></div>
       <button class="heart-button" data-favorite="${escapeHTML(meal.id)}" type="button" aria-label="${favorite ? 'Favorit entfernen' : 'Als Favorit speichern'}">${favorite ? '❤️' : '♡'}</button></div>
       <div class="meal-meta"><span class="meta-pill">⏱ ${escapeHTML(meal.prepMinutes || '?')} Min.</span><span class="meta-pill">🍳 ${escapeHTML(meal.device || 'Küche')}</span><span class="meta-pill cost">${money(meal.cost)}</span></div>
-      ${meal.device === 'Cosori Dual TwinFry (Airfryer)' && meal.airfryer ? `<div class="airfryer-box">${escapeHTML(formatAirfryer(meal.airfryer))}</div>` : ''}
+      ${usesAirfryer(meal) && meal.airfryer ? `<div class="airfryer-box">${escapeHTML(formatAirfryer(meal.airfryer))}</div>` : ''}
       <div class="meal-actions"><button class="meal-action" data-recipe="${escapeHTML(meal.id)}" type="button">Rezept ansehen →</button><button class="meal-action swap" data-swap="${escapeHTML(meal.id)}" type="button">Gericht tauschen 🔄</button><button class="meal-action dislike" data-dislike="${escapeHTML(meal.id)}" type="button">👎 Nie wieder</button></div>
     </article>`;
   }).join('');
@@ -770,12 +770,64 @@ function openRecipe(meal) {
   $('#recipe-title').textContent = meal.title;
   const ingredients = (meal.ingredients || []).map(item => `<li>${escapeHTML([item.amount, item.unit, item.name].filter(Boolean).join(' '))}</li>`).join('');
   const steps = (meal.steps || []).map(step => `<li>${escapeHTML(step)}</li>`).join('');
-  const air = meal.device === 'Cosori Dual TwinFry (Airfryer)' && state.settings.equipment.includes('Cosori Dual TwinFry (Airfryer)') && meal.airfryer
+  const air = usesAirfryer(meal) && state.settings.equipment.includes(COSORI) && meal.airfryer
     ? `<section class="recipe-section"><h3>🍟 Cosori Dual TwinFry</h3><div class="airfryer-box">${escapeHTML(formatAirfryer(meal.airfryer))}</div></section>`
     : '';
   const pantry = meal.pantryUsed?.length ? `<section class="recipe-section"><h3>Schon vorhanden</h3><p>${meal.pantryUsed.map(escapeHTML).join(', ')}</p></section>` : '';
   $('#recipe-body').innerHTML = `<p class="meal-desc">${escapeHTML(meal.description || '')}</p><div class="meal-meta"><span class="meta-pill">⏱ ${escapeHTML(meal.prepMinutes || '?')} Min.</span><span class="meta-pill">${escapeHTML(meal.device || '')}</span><span class="meta-pill cost">${money(meal.cost)}</span></div>${air}<section class="recipe-section"><h3>Zutaten für ${escapeHTML(state.settings.people)} Personen</h3><ul class="ingredient-list">${ingredients || '<li>Keine Zutaten hinterlegt.</li>'}</ul></section><section class="recipe-section"><h3>So geht's</h3><ol class="steps-list">${steps || '<li>Keine Zubereitungsschritte hinterlegt.</li>'}</ol></section>${pantry}<button class="primary-button full-button" data-favorite="${escapeHTML(meal.id)}" type="button">${state.favorites.some(item => item.id === meal.id) ? '❤️ In Favoriten gespeichert' : 'Als Favorit speichern ❤️'}</button>`;
   $('#recipe-dialog').showModal();
+}
+
+// ---------- Geräte (auch kombiniert, z. B. „Backofen (2 Bleche) + Cosori 10 L (MegaZone)“) ----------
+const COSORI = 'Cosori Dual TwinFry (Airfryer)';
+const EQUIPMENT_KEYWORDS = [
+  [COSORI, /cosori|airfry|hei(?:ss|ß)luft|twinfry|megazone/i],
+  ['Backofen', /backofen|\bofen\b|umluft|blech/i],
+  ['Herd & Pfanne', /herd|pfanne|kochfeld|kochplatte|topf|töpfe|toepfe/i],
+  ['Thermomix / Küchenmaschine', /thermomix|küchenmaschine|kuechenmaschine/i],
+  ['Mikrowelle', /mikrowelle/i],
+  ['Grill', /grill/i]
+];
+const matchEquipment = text => EQUIPMENT_KEYWORDS.filter(([, pattern]) => pattern.test(String(text ?? ''))).map(([name]) => name);
+
+// Macht aus der KI-Angabe die Anzeige („A + B“) und die Liste der tatsächlich genutzten, ausgewählten Geräte.
+function resolveMealDevices(requested, selected) {
+  const fallback = selected[0] || 'Herd & Pfanne';
+  if (selected.length <= 1) return { device: fallback, devices: [fallback] };
+  const text = Array.isArray(requested) ? requested.join(' + ') : String(requested ?? '');
+  const parts = [];
+  const devices = [];
+  text.split(/\s*[+;]\s*/).forEach(part => {
+    const matched = matchEquipment(part).filter(name => selected.includes(name));
+    if (!matched.length) return;
+    parts.push(part.replace(/\s+/g, ' ').trim().slice(0, 60));
+    matched.forEach(name => { if (!devices.includes(name)) devices.push(name); });
+  });
+  if (!devices.length) return { device: fallback, devices: [fallback] };
+  return { device: parts.join(' + ').slice(0, 110), devices };
+}
+const mealDevices = meal => (Array.isArray(meal?.devices) && meal.devices.length ? meal.devices : matchEquipment(meal?.device));
+const usesAirfryer = meal => mealDevices(meal).includes(COSORI);
+
+function buildDeviceRules(settings) {
+  const selected = settings.equipment.length ? settings.equipment : ['Herd & Pfanne'];
+  const airfryerFormat = selected.includes(COSORI)
+    ? ' Wenn ein Gericht den Cosori Dual TwinFry nutzt, gib zwingend das Feld airfryer an: entweder {"fullChamber":true,"temperatureC":Zahl,"minutes":Zahl,"shake":"Schüttel-/Wendehinweis"} für die 10L-MegaZone ohne Trennwand oder {"zone1":{"temperatureC":Zahl,"minutes":Zahl,"items":"Inhalt"},"zone2":{"temperatureC":Zahl,"minutes":Zahl,"items":"Inhalt"},"syncFinish":true,"shake":"Schüttel-/Wendehinweis"} für beide Körbe im Match-/Sync-Modus.'
+    : '';
+  if (selected.length === 1) {
+    return `Erlaubtes Gerät: ${selected[0]}. Verwende ausschließlich dieses Gerät, nenne es im Feld device und beschreibe in den Schritten nur dessen Zubereitung. Keine Alternativ-Zubereitungen oder Hinweise für andere Geräte.${airfryerFormat}`;
+  }
+  const description = {
+    'Backofen': 'Backofen mit Umluftfunktion und 2 Backblechen (2 Bleche gleichzeitig nutzbar)',
+    'Herd & Pfanne': 'Kochfeld / Herdplatten (Töpfe & Pfannen)',
+    [COSORI]: 'Cosori Dual TwinFry Heißluftfritteuse (10 Liter Gesamtvolumen, 2 × 5-L-Zonen oder 1 × 10-L-MegaZone ohne Trennwand)'
+  };
+  const rules = ['KEIN „Alles-in-einem-Gerät“-Zwang: Kombiniere aktiv die verfügbaren Geräte in einem Rezept, sofern sinnvoll.'];
+  if (selected.includes(COSORI)) rules.push('Protein in den Airfryer (volle Fläche): Fleisch (z. B. 800–900 g Hähnchen, Pute, Schweinefilet) oder Fisch (z. B. 700 g Fischstäbchen) nicht in nur eine 5-L-Zone quetschen. Nutze immer die volle 10-L-MegaZone (ohne Trennwand) oder beide Körbe parallel im Match-Modus, damit alles einlagig liegt und knusprig wird.');
+  if (selected.includes('Backofen')) rules.push(`Große Kartoffel- & Gemüsemengen in den Backofen (2 Bleche): Beilagenmengen ab ca. 1 kg (z. B. 2,1 kg Kartoffeln, 1,4 kg Süßkartoffeln, 1,4 kg Brokkoli) gehören in den Backofen mit Umluft. Verteile sie auf bis zu 2 Backbleche gleichzeitig (z. B. Blech 1 Kartoffeln, Blech 2 Gemüse)${selected.includes(COSORI) ? ', statt sie in den Airfryer zu zwängen' : ''}.`);
+  if (selected.includes('Herd & Pfanne')) rules.push('Herd für Saucen, Eintöpfe & Sättigungsbeilagen: Reis, Nudeln, Polenta, Pfannensaucen und Eintöpfe parallel auf den Kochplatten zubereiten.');
+  rules.push('Geräte-Übersicht & Schritte: Nenne im Feld device alle genutzten Geräte, verbunden mit „ + “ (z. B. „Backofen (2 Bleche) + Cosori 10 L (MegaZone)“), und beschreibe die Arbeitsschritte so, dass alle Komponenten gleichzeitig fertig werden.');
+  return `KÜCHENGERÄTE- & KAPAZITÄTSLOGIK: Plane alle Rezepte so, dass vorhandene Geräte parallel genutzt werden, um Kochzeit zu sparen und Überladung zu vermeiden. Verfügbare Ausstattung (nur diese Geräte verwenden): ${selected.map(name => description[name] || name).join('; ')}. Verbindliche Aufteilungsregeln für große Mengen (${Number(settings.people) === 7 ? 'Mengenangaben für 7 Personen' : `die Beispielmengen gelten für 7 Personen; skaliere bei ${settings.people} Personen entsprechend`}): ${rules.map(rule => `- ${rule}`).join(' ')}${airfryerFormat}`;
 }
 
 function formatAirfryer(air) {
@@ -789,7 +841,6 @@ function buildPrompt({ swapId } = {}) {
   const settings = state.settings;
   const targetMeal = swapId ? state.plan.find(meal => meal.id === swapId) : null;
   const otherMeals = targetMeal ? state.plan.filter(meal => meal.id !== targetMeal.id) : [];
-  const isTwinFry = settings.equipment.includes('Cosori Dual TwinFry (Airfryer)');
   const customPreferences = String(settings.customPreferences || '')
     .split(/[,;\n]/)
     .map(preference => preference.trim())
@@ -805,7 +856,7 @@ function buildPrompt({ swapId } = {}) {
     : '';
   const mealRules = `WICHTIG – VOLLWERTIGE MAHLZEITEN: Jedes Gericht ist ein vollständiges, sättigendes Familienessen aus drei Bestandteilen: (1) Hauptkomponente (Fleisch, Fisch, Ei, Käse oder Hülsenfrüchte), (2) Sättigungsbeilage (z. B. Reis, Nudeln, Kartoffeln in beliebiger Form, Brot, Couscous, Bulgur, Knödel, Polenta) und (3) Gemüse oder Salat. Ein Gericht nur aus Fleisch und Gemüse ist NICHT erlaubt. Auch One-Pot-Gerichte, Aufläufe, Eintöpfe, Pasta und Pizza müssen Kohlenhydrate, Eiweiß und Gemüse enthalten. Alle drei Bestandteile stehen als eigene Zutaten mit Mengen in der Zutatenliste und werden in der Zubereitung beschrieben. Der Titel nennt das komplette Gericht inklusive Beilage (z. B. „Hähnchen-Paprika-Pfanne mit Reis“). Richtwerte pro Person: 120–150 g Fleisch oder Fisch (alternativ 2–3 Eier bzw. 80–100 g Hülsenfrüchte oder Käse), 70–90 g Reis oder Nudeln (ungekocht) bzw. 200–300 g Kartoffeln, mindestens 150–200 g Gemüse. Variiere Beilagen und Gemüse über die Woche und wiederhole dieselbe Beilage nicht an aufeinanderfolgenden Tagen. Wähle Beilagen, die sich mit dem gewählten Gerät gut zubereiten lassen (z. B. Reis oder Nudeln im Topf auf dem Herd, Ofenkartoffeln im Backofen, Kartoffelspalten im Airfryer). Das Budget darf nicht überschritten werden; nutze dafür günstige, sättigende Beilagen (Reis, Nudeln, Kartoffeln) und saisonales Gemüse.
 REZEPTSTIL: Schreibe jedes Rezept wie in einem guten Kochbuch, sodass auch Kochanfänger es ohne Vorkenntnisse nachkochen können. description: 1–2 appetitliche Sätze über das komplette Gericht inklusive Beilage. ingredients: ALLE Zutaten inklusive Öl, Butter, Salz, Pfeffer, Gewürze und Brühe mit konkreter Menge und Einheit (g, kg, ml, l, EL, TL, Stück, Bund, Dose, Päckchen) für ${settings.people} Personen; der Name enthält keine Mengen- oder Zubereitungsangaben. steps: 6 bis 10 Schritte als ganze, gut verständliche Sätze (je Schritt 1–3 Sätze), ohne Nummerierung, ohne Stichpunkte und ohne Abkürzungen. Beginne mit der Vorbereitung (waschen, schälen, schneiden mit Größenangabe), nenne konkrete Temperaturen, Herdstufen und Garzeiten und woran man erkennt, dass etwas fertig ist (z. B. „bis das Fleisch goldbraun ist“). Erkläre Reihenfolge und Timing so, dass Hauptkomponente, Beilage und Gemüse gleichzeitig fertig werden, und beende das Rezept mit Abschmecken und Anrichten. prepMinutes ist die gesamte Zeit vom Start bis zum fertigen Essen.`;
-  const prompt = `Plane deutsche Alltagsgerichte, die abwechslungsreich, gut nachkochbar und exakt für ${settings.people} Personen portioniert sind. ${mealRules} Erlaubte Geräte: ${settings.equipment.join(', ') || 'Herd & Pfanne'}. Verwende pro Gericht genau ein erlaubtes Gerät, nenne es im Feld device und beschreibe in den Schritten ausschließlich dessen Zubereitung. Keine Alternativ-Zubereitungen oder Hinweise für andere Geräte. ${isTwinFry ? 'Nur wenn ein Gericht tatsächlich mit dem Cosori Dual TwinFry zubereitet wird, gib zwingend °C, Minuten, die konkrete Aufteilung in Zone 1 und Zone 2 mit Hauptkomponente/Beilage und Sync-Finish an ODER eine explizite 10L-Vollkammer ohne Trenner; ergänze einen Schüttel-/Wendehinweis.' : ''}
+  const prompt = `Plane deutsche Alltagsgerichte, die abwechslungsreich, gut nachkochbar und exakt für ${settings.people} Personen portioniert sind. ${mealRules} ${buildDeviceRules(settings)}
 Vorlieben/Ausschlüsse: ${prefs}. ${blacklistGuidance} Preisniveau: ${settings.store}. ${storeGuidance} Geschätzter Lebensmitteleinkauf für den gesamten Plan muss innerhalb des reinen Essensbudgets von ${settings.budget} EUR bleiben; rechne realistisch mit Zutatenmengen und summiere die geschätzten Einkaufskosten. Ausgabe ausschließlich als valides JSON-Objekt mit {"days":[...]}. Jeder Tag enthält day, title, description, prepMinutes (Zahl), device, cost (geschätzter zusätzlicher Einkaufswert in EUR), ingredients (Array aus name, amount, unit, department), steps (Array von Strings), pantryUsed (Array leer). department muss eine von ${DEPARTMENTS.join(', ')} sein. Mengen exakt für ${settings.people} Personen.`;
   if (targetMeal) {
     return `${prompt}\n\nErsetze ausschließlich dieses Gericht: Tag ${targetMeal.day}, bisher ${targetMeal.title}. Plane ein neues Gericht für diesen Tag. Die übrigen Gerichte und deren geschätzte Kosten bleiben unverändert: ${JSON.stringify(otherMeals.map(meal => ({ day: meal.day, title: meal.title, cost: meal.cost })))}. Verbleibendes Budget für das Ersatzgericht: höchstens ${Math.max(0, settings.budget - otherMeals.reduce((sum, meal) => sum + (Number(meal.cost) || 0), 0)).toFixed(2)} EUR. Antworte mit {"days":[{...genau ein neues Gericht...}]} .`;
@@ -831,23 +882,22 @@ function normalizeMeal(raw, index, dayFallback) {
   const rawSteps = getField(source, ['steps', 'instructions', 'zubereitung', 'schritte']) || [];
   const rawAirfryer = getField(source, ['airfryer', 'airFryer', 'airfryerSettings', 'fryer']);
   const rawZones = getField(source, ['zones', 'zonen']);
-  const requestedDevice = getField(source, ['device', 'equipment', 'geraet', 'gerät']);
+  const requestedDevice = getField(source, ['device', 'devices', 'equipment', 'geraet', 'gerät', 'geräte']);
   const selectedEquipment = state.settings.equipment;
-  const device = selectedEquipment.includes(String(requestedDevice))
-    ? String(requestedDevice)
-    : selectedEquipment[0] || 'Herd & Pfanne';
+  const { device, devices } = resolveMealDevices(requestedDevice, selectedEquipment);
   const meal = {
     id: `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`,
     day, title: String(getField(source, ['title', 'name', 'gericht', 'rezept']) || 'Leckeres Alltagsgericht'),
     description: String(getField(source, ['description', 'beschreibung']) || ''),
     prepMinutes: Math.max(1, Number(getField(source, ['prepMinutes', 'minutes', 'time', 'dauer', 'zubereitungszeit'])) || 30),
     device,
+    devices,
     cost: Math.max(0, Number(getField(source, ['cost', 'price', 'kosten', 'preis'])) || 0),
     ingredients,
     steps: Array.isArray(rawSteps) ? rawSteps.map(String) : typeof rawSteps === 'string' ? [rawSteps] : [],
     pantryUsed: []
   };
-  if (meal.device === 'Cosori Dual TwinFry (Airfryer)' && selectedEquipment.includes('Cosori Dual TwinFry (Airfryer)')) {
+  if (devices.includes(COSORI) && selectedEquipment.includes(COSORI)) {
     const air = rawAirfryer && typeof rawAirfryer === 'object' ? rawAirfryer : {};
     const zones = Array.isArray(rawZones) ? rawZones : [];
     const zone1 = getField(air, ['zone1', 'zone_1', 'zone 1']) || getField(rawZones, ['zone1', 'zone_1', 'zone 1']) || zones[0];
@@ -892,7 +942,7 @@ function validatePlanResponse(days, swapId) {
     throw new Error(`Die KI hat das gesperrte Gericht „${blockedMeal.title}“ erneut vorgeschlagen.`);
   }
   if (state.settings.equipment.includes('Cosori Dual TwinFry (Airfryer)')) {
-    const missingSettings = days.findIndex(meal => meal.device === 'Cosori Dual TwinFry (Airfryer)' && (!meal?.airfryer || (!meal.airfryer.fullChamber && (!meal.airfryer.zone1 || !meal.airfryer.zone2))));
+    const missingSettings = days.findIndex(meal => usesAirfryer(meal) && (!meal?.airfryer || (!meal.airfryer.fullChamber && (!meal.airfryer.zone1 || !meal.airfryer.zone2))));
     if (missingSettings !== -1) {
       throw new Error('Mindestens ein Rezept enthält keine vollständigen TwinFry-Einstellungen für beide Zonen oder die 10L-Vollkammer. Bitte versuche es erneut.');
     }
@@ -977,7 +1027,7 @@ async function callGroq({ swapId } = {}) {
           ...(model === 'openai/gpt-oss-120b' ? { reasoning_effort: 'low' } : {}),
           response_format: { type: 'json_object' },
           messages: [
-            { role: 'system', content: `Du bist eine präzise deutschsprachige Küchenplanungs-KI. Das Feld device MUSS für jedes Gericht exakt und ausschließlich einem einzelnen Eintrag aus dieser vom Nutzer ausgewählten Liste entsprechen: ${state.settings.equipment.map(device => JSON.stringify(device)).join(', ')}. Kopiere den Gerätenamen zeichengetreu; erfinde, übersetze, kürze, ergänze oder kombiniere niemals Gerätenamen. Wenn nur ein Gerät ausgewählt ist, verwende genau dieses. Verwende keine Geräte, die nicht in der Liste stehen. Jedes Gericht muss genau ein ausgewähltes Gerät verwenden und dieses im Feld device nennen. Beschreibe in den Zubereitungsschritten ausschließlich die Zubereitung mit diesem einen Gerät; hänge keine alternativen Zubereitungshinweise für Mikrowelle, Backofen, Topf oder andere Geräte an. Antworte ausschließlich mit einem validen JSON-Objekt und halte alle Budget-, Mengen- und Geräteanforderungen ein. Formuliere die Zubereitung ausführlich, verständlich und Schritt für Schritt wie in einem guten Kochbuch, sodass auch Kochanfänger das Gericht nachkochen können. Jedes Gericht ist eine vollständige, sättigende Mahlzeit aus Hauptkomponente, Sättigungsbeilage und Gemüse oder Salat.` },
+            { role: 'system', content: `Du bist eine präzise deutschsprachige Küchenplanungs-KI. ${state.settings.equipment.length > 1 ? `Das Feld device nennt alle für das Gericht genutzten Geräte aus dieser vom Nutzer ausgewählten Liste: ${state.settings.equipment.map(device => JSON.stringify(device)).join(', ')}. Mehrere Geräte werden mit „ + “ verbunden und dürfen kurz mit Zusatz in Klammern beschrieben werden (z. B. „Backofen (2 Bleche) + Cosori 10 L (MegaZone)“). Verwende ausschließlich Geräte aus der Liste und erfinde keine weiteren. Kombiniere die Geräte aktiv und parallel, sodass alle Komponenten gleichzeitig fertig werden, und beschreibe in den Zubereitungsschritten, was in welchem Gerät passiert.` : `Das Feld device MUSS für jedes Gericht exakt ${JSON.stringify(state.settings.equipment[0])} lauten. Kopiere den Gerätenamen zeichengetreu und beschreibe in den Zubereitungsschritten ausschließlich die Zubereitung mit diesem einen Gerät; hänge keine alternativen Zubereitungshinweise für andere Geräte an.`} Antworte ausschließlich mit einem validen JSON-Objekt und halte alle Budget-, Mengen- und Geräteanforderungen ein. Formuliere die Zubereitung ausführlich, verständlich und Schritt für Schritt wie in einem guten Kochbuch, sodass auch Kochanfänger das Gericht nachkochen können. Jedes Gericht ist eine vollständige, sättigende Mahlzeit aus Hauptkomponente, Sättigungsbeilage und Gemüse oder Salat.` },
             { role: 'user', content: buildPrompt({ swapId }) }
           ]
         })
@@ -1122,11 +1172,11 @@ function exportPDF({ shoppingOnly = false } = {}) {
     y += 8;
     const pad = 2;
     const cols = [
-      { label: 'Tag', w: 24 },
-      { label: 'Gericht', w: 75 },
-      { label: 'Gerät', w: 40 },
+      { label: 'Tag', w: 20 },
+      { label: 'Gericht', w: 66 },
+      { label: 'Geräte', w: 52 },
       { label: 'Zeit', w: 16, align: 'right' },
-      { label: 'Kosten', w: 18, align: 'right' }
+      { label: 'Kosten', w: 19, align: 'right' }
     ];
     const colX = [];
     cols.reduce((x, col, index) => { colX[index] = x; return x + col.w; }, M.left);
@@ -1196,12 +1246,15 @@ function exportPDF({ shoppingOnly = false } = {}) {
       }
       cy += barH + 3;
 
-      const meta = [`Zeit: ${meal.prepMinutes ? `${meal.prepMinutes} Min.` : '–'}`, `Gerät: ${meal.device || 'Küche'}`, `Kosten: ${money(meal.cost)}`].join('    |    ');
-      const metaLines = wrap(meta, W, 9);
-      if (!dry) write(metaLines, M.left, cy, 9, { color: GRAY });
-      cy += metaLines.length * lh(9) + 2.5;
+      const metaLines = wrap(`Zeit: ${meal.prepMinutes ? `${meal.prepMinutes} Min.` : '–'}    |    Kosten: ${money(meal.cost)}`, W, 9);
+      const deviceLines = wrap(`Geräte: ${meal.device || 'Küche'}`, W, 9, 'bold');
+      if (!dry) {
+        write(metaLines, M.left, cy, 9, { color: GRAY });
+        write(deviceLines, M.left, cy + metaLines.length * lh(9), 9, { style: 'bold', color: GRAY });
+      }
+      cy += (metaLines.length + deviceLines.length) * lh(9) + 2.5;
 
-      const air = meal.device === 'Cosori Dual TwinFry (Airfryer)' ? airfryerLines(meal.airfryer) : [];
+      const air = usesAirfryer(meal) ? airfryerLines(meal.airfryer) : [];
       if (air.length) {
         const rows = air.flatMap(line => wrap(line, W - 7, 9));
         const boxH = rows.length * lh(9) + 4;

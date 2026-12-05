@@ -133,7 +133,7 @@ textarea::placeholder, input::placeholder { color: #a2aaa0; }
 .meal-desc { color: var(--muted); font-size: 11px; line-height: 1.45; margin: 0; }
 .heart-button { border: 0; background: #fff6f2; color: #ca7054; border-radius: 50%; width: 37px; height: 37px; flex: 0 0 auto; font-size: 17px; }
 .meal-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 11px 0; }
-.meta-pill { background: #f5f7f2; border-radius: 99px; padding: 5px 8px; color: #687368; font-size: 9px; }
+.meta-pill { background: #f5f7f2; border-radius: 14px; padding: 5px 8px; color: #687368; font-size: 9px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .meta-pill.cost { color: var(--green-dark); background: #edf5eb; font-weight: 700; }
 .meal-actions { display: flex; gap: 8px; align-items: center; }
 .meal-action { border: 0; padding: 7px 0; background: transparent; color: var(--green); font-size: 10px; font-weight: 700; }
