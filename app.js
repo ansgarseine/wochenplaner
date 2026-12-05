@@ -713,7 +713,9 @@ function buildPrompt({ swapId } = {}) {
   const storeGuidance = settings.store === 'Kaufland (Preis-Leistung & Vollsortiment)'
     ? 'Kalkuliere mit realistischen Kaufland-Preisen als Mix aus günstigen K-Classic-Eigenmarken und Frischetheke sowie Obst- und Gemüseabteilung. Gliedere die Einkaufsliste passend zu den typischen Kaufland-Abteilungen: Obst & Gemüse, Kühlregal & Milchprodukte, Fleisch & Fisch, Vorrat & Trockensortiment sowie Gewürze/Sonstiges; ordne jede Zutat der passendsten Abteilung zu.'
     : '';
-  const prompt = `Plane deutsche Alltagsgerichte, die abwechslungsreich, gut nachkochbar und exakt für ${settings.people} Personen portioniert sind. Erlaubte Geräte: ${settings.equipment.join(', ') || 'Herd & Pfanne'}. Verwende pro Gericht genau ein erlaubtes Gerät, nenne es im Feld device und beschreibe in den Schritten ausschließlich dessen Zubereitung. Keine Alternativ-Zubereitungen oder Hinweise für andere Geräte. ${isTwinFry ? 'Nur wenn ein Gericht tatsächlich mit dem Cosori Dual TwinFry zubereitet wird, gib zwingend °C, Minuten, die konkrete Aufteilung in Zone 1 und Zone 2 mit Hauptkomponente/Beilage und Sync-Finish an ODER eine explizite 10L-Vollkammer ohne Trenner; ergänze einen Schüttel-/Wendehinweis.' : ''}
+  const mealRules = `WICHTIG – VOLLWERTIGE MAHLZEITEN: Jedes Gericht ist ein vollständiges, sättigendes Familienessen aus drei Bestandteilen: (1) Hauptkomponente (Fleisch, Fisch, Ei, Käse oder Hülsenfrüchte), (2) Sättigungsbeilage (z. B. Reis, Nudeln, Kartoffeln in beliebiger Form, Brot, Couscous, Bulgur, Knödel, Polenta) und (3) Gemüse oder Salat. Ein Gericht nur aus Fleisch und Gemüse ist NICHT erlaubt. Auch One-Pot-Gerichte, Aufläufe, Eintöpfe, Pasta und Pizza müssen Kohlenhydrate, Eiweiß und Gemüse enthalten. Alle drei Bestandteile stehen als eigene Zutaten mit Mengen in der Zutatenliste und werden in der Zubereitung beschrieben. Der Titel nennt das komplette Gericht inklusive Beilage (z. B. „Hähnchen-Paprika-Pfanne mit Reis“). Richtwerte pro Person: 120–150 g Fleisch oder Fisch (alternativ 2–3 Eier bzw. 80–100 g Hülsenfrüchte oder Käse), 70–90 g Reis oder Nudeln (ungekocht) bzw. 200–300 g Kartoffeln, mindestens 150–200 g Gemüse. Variiere Beilagen und Gemüse über die Woche und wiederhole dieselbe Beilage nicht an aufeinanderfolgenden Tagen. Wähle Beilagen, die sich mit dem gewählten Gerät gut zubereiten lassen (z. B. Reis oder Nudeln im Topf auf dem Herd, Ofenkartoffeln im Backofen, Kartoffelspalten im Airfryer). Das Budget darf nicht überschritten werden; nutze dafür günstige, sättigende Beilagen (Reis, Nudeln, Kartoffeln) und saisonales Gemüse.
+REZEPTSTIL: Schreibe jedes Rezept wie in einem guten Kochbuch, sodass auch Kochanfänger es ohne Vorkenntnisse nachkochen können. description: 1–2 appetitliche Sätze über das komplette Gericht inklusive Beilage. ingredients: ALLE Zutaten inklusive Öl, Butter, Salz, Pfeffer, Gewürze und Brühe mit konkreter Menge und Einheit (g, kg, ml, l, EL, TL, Stück, Bund, Dose, Päckchen) für ${settings.people} Personen; der Name enthält keine Mengen- oder Zubereitungsangaben. steps: 6 bis 10 Schritte als ganze, gut verständliche Sätze (je Schritt 1–3 Sätze), ohne Nummerierung, ohne Stichpunkte und ohne Abkürzungen. Beginne mit der Vorbereitung (waschen, schälen, schneiden mit Größenangabe), nenne konkrete Temperaturen, Herdstufen und Garzeiten und woran man erkennt, dass etwas fertig ist (z. B. „bis das Fleisch goldbraun ist“). Erkläre Reihenfolge und Timing so, dass Hauptkomponente, Beilage und Gemüse gleichzeitig fertig werden, und beende das Rezept mit Abschmecken und Anrichten. prepMinutes ist die gesamte Zeit vom Start bis zum fertigen Essen.`;
+  const prompt = `Plane deutsche Alltagsgerichte, die abwechslungsreich, gut nachkochbar und exakt für ${settings.people} Personen portioniert sind. ${mealRules} Erlaubte Geräte: ${settings.equipment.join(', ') || 'Herd & Pfanne'}. Verwende pro Gericht genau ein erlaubtes Gerät, nenne es im Feld device und beschreibe in den Schritten ausschließlich dessen Zubereitung. Keine Alternativ-Zubereitungen oder Hinweise für andere Geräte. ${isTwinFry ? 'Nur wenn ein Gericht tatsächlich mit dem Cosori Dual TwinFry zubereitet wird, gib zwingend °C, Minuten, die konkrete Aufteilung in Zone 1 und Zone 2 mit Hauptkomponente/Beilage und Sync-Finish an ODER eine explizite 10L-Vollkammer ohne Trenner; ergänze einen Schüttel-/Wendehinweis.' : ''}
 Vorlieben/Ausschlüsse: ${prefs}. ${blacklistGuidance} Preisniveau: ${settings.store}. ${storeGuidance} Geschätzter Lebensmitteleinkauf für den gesamten Plan muss innerhalb des reinen Essensbudgets von ${settings.budget} EUR bleiben; rechne realistisch mit Zutatenmengen und summiere die geschätzten Einkaufskosten. Ausgabe ausschließlich als valides JSON-Objekt mit {"days":[...]}. Jeder Tag enthält day, title, description, prepMinutes (Zahl), device, cost (geschätzter zusätzlicher Einkaufswert in EUR), ingredients (Array aus name, amount, unit, department), steps (Array von Strings), pantryUsed (Array leer). department muss eine von ${DEPARTMENTS.join(', ')} sein. Mengen exakt für ${settings.people} Personen.`;
   if (targetMeal) {
     return `${prompt}\n\nErsetze ausschließlich dieses Gericht: Tag ${targetMeal.day}, bisher ${targetMeal.title}. Plane ein neues Gericht für diesen Tag. Die übrigen Gerichte und deren geschätzte Kosten bleiben unverändert: ${JSON.stringify(otherMeals.map(meal => ({ day: meal.day, title: meal.title, cost: meal.cost })))}. Verbleibendes Budget für das Ersatzgericht: höchstens ${Math.max(0, settings.budget - otherMeals.reduce((sum, meal) => sum + (Number(meal.cost) || 0), 0)).toFixed(2)} EUR. Antworte mit {"days":[{...genau ein neues Gericht...}]} .`;
@@ -790,6 +792,10 @@ function validatePlanResponse(days, swapId) {
   if (days.length !== wantedCount) {
     throw new Error(`Die KI lieferte ${days.length} statt ${wantedCount} Gerichte. Bitte versuche es erneut.`);
   }
+  const incomplete = days.find(meal => (meal.ingredients || []).length < 5 || (meal.steps || []).length < 5);
+  if (incomplete) {
+    throw new Error(`Das Rezept „${incomplete.title}“ ist zu knapp (Zutaten oder Zubereitungsschritte fehlen). Bitte versuche es erneut.`);
+  }
   const disliked = new Set(state.dislikedRecipes.map(title => title.trim().toLocaleLowerCase('de-DE')));
   const blockedMeal = days.find(meal => disliked.has(meal.title.trim().toLocaleLowerCase('de-DE')));
   if (blockedMeal) {
@@ -829,11 +835,19 @@ async function requestPlan({ swapId } = {}) {
   if (swapButton) { swapButton.disabled = true; swapButton.textContent = 'Wird geplant …'; }
   else { submitButton.disabled = true; submitButton.innerHTML = '<span>⏳</span> Dein Plan wird zusammengestellt …'; }
   try {
-    const result = await callGroq({ swapId });
-    const days = result.days;
-    if (!days.length) throw new Error('Das Wochenplan-Feld ist vorhanden, enthält aber keine Gerichte.');
-    const meals = days.map((meal, index) => normalizeMeal(meal, index, `Tag ${index + 1}`));
-    validatePlanResponse(meals, swapId);
+    let meals;
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const result = await callGroq({ swapId });
+      const days = result.days;
+      if (!days.length) throw new Error('Das Wochenplan-Feld ist vorhanden, enthält aber keine Gerichte.');
+      meals = days.map((meal, index) => normalizeMeal(meal, index, `Tag ${index + 1}`));
+      try {
+        validatePlanResponse(meals, swapId);
+        break;
+      } catch (validationError) {
+        if (attempt === 2) throw validationError;
+      }
+    }
     if (swapId) {
       const index = state.plan.findIndex(meal => meal.id === swapId);
       if (index >= 0) {
@@ -869,11 +883,11 @@ async function callGroq({ swapId } = {}) {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model, temperature: 0.65, max_tokens: 8192,
+          model, temperature: 0.65, max_tokens: 12000,
           ...(model === 'openai/gpt-oss-120b' ? { reasoning_effort: 'low' } : {}),
           response_format: { type: 'json_object' },
           messages: [
-            { role: 'system', content: `Du bist eine präzise deutschsprachige Küchenplanungs-KI. Das Feld device MUSS für jedes Gericht exakt und ausschließlich einem einzelnen Eintrag aus dieser vom Nutzer ausgewählten Liste entsprechen: ${state.settings.equipment.map(device => JSON.stringify(device)).join(', ')}. Kopiere den Gerätenamen zeichengetreu; erfinde, übersetze, kürze, ergänze oder kombiniere niemals Gerätenamen. Wenn nur ein Gerät ausgewählt ist, verwende genau dieses. Verwende keine Geräte, die nicht in der Liste stehen. Jedes Gericht muss genau ein ausgewähltes Gerät verwenden und dieses im Feld device nennen. Beschreibe in den Zubereitungsschritten ausschließlich die Zubereitung mit diesem einen Gerät; hänge keine alternativen Zubereitungshinweise für Mikrowelle, Backofen, Topf oder andere Geräte an. Antworte ausschließlich mit einem validen JSON-Objekt und halte alle Budget-, Mengen- und Geräteanforderungen ein. Formuliere Zutaten und Zubereitungsschritte praxisnah, klar und kompakt: kurze, präzise Sätze ohne unnötige Fülltexte.` },
+            { role: 'system', content: `Du bist eine präzise deutschsprachige Küchenplanungs-KI. Das Feld device MUSS für jedes Gericht exakt und ausschließlich einem einzelnen Eintrag aus dieser vom Nutzer ausgewählten Liste entsprechen: ${state.settings.equipment.map(device => JSON.stringify(device)).join(', ')}. Kopiere den Gerätenamen zeichengetreu; erfinde, übersetze, kürze, ergänze oder kombiniere niemals Gerätenamen. Wenn nur ein Gerät ausgewählt ist, verwende genau dieses. Verwende keine Geräte, die nicht in der Liste stehen. Jedes Gericht muss genau ein ausgewähltes Gerät verwenden und dieses im Feld device nennen. Beschreibe in den Zubereitungsschritten ausschließlich die Zubereitung mit diesem einen Gerät; hänge keine alternativen Zubereitungshinweise für Mikrowelle, Backofen, Topf oder andere Geräte an. Antworte ausschließlich mit einem validen JSON-Objekt und halte alle Budget-, Mengen- und Geräteanforderungen ein. Formuliere die Zubereitung ausführlich, verständlich und Schritt für Schritt wie in einem guten Kochbuch, sodass auch Kochanfänger das Gericht nachkochen können. Jedes Gericht ist eine vollständige, sättigende Mahlzeit aus Hauptkomponente, Sättigungsbeilage und Gemüse oder Salat.` },
             { role: 'user', content: buildPrompt({ swapId }) }
           ]
         })
