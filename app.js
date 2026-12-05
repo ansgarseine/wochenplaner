@@ -57,24 +57,91 @@ const $ = selector => document.querySelector(selector);
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const money = value => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(value) || 0);
 
-function normalizeIngredientName(name) {
-  const normalized = String(name).trim().toLocaleLowerCase('de-DE').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, ' ');
-  const aliases = { eier: 'ei', kartoffeln: 'kartoffel', tomaten: 'tomate', zwiebeln: 'zwiebel', karotten: 'karotte', moehren: 'moehre', champignons: 'champignon', aepfel: 'apfel', bananen: 'banane' };
-  return aliases[normalized] || normalized;
+// ---------- Zutaten-Normalisierung für die Einkaufsliste ----------
+const transliterate = text => String(text ?? '')
+  .toLocaleLowerCase('de-DE')
+  .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+// Beschreibende Wörter, die nichts am Einkaufsartikel ändern (rote Paprika = Paprika, Rosmarin frisch = Rosmarin).
+const INGREDIENT_QUALIFIER = /^(?:rot|gelb|gruen|orange|schwarz|weiss|frisch|getrocknet|gehackt|gemahlen|gerieben|geraspelt|geschaelt|gewuerfelt|geschnitten|tiefgekuehlt|tk|klein|gross|mittelgross|reif|jung|neu|bio|kernlos|ganz)(?:e|er|en|em|es)?$/;
+const INGREDIENT_FILLER = new Set(['und', 'mit', 'ca', 'etwa', 'nach', 'geschmack', 'bedarf', 'zum', 'zur', 'stueck', 'stuecke']);
+const INGREDIENT_IRREGULAR = { eier: 'ei', aepfel: 'apfel', nuesse: 'nuss', zucchinis: 'zucchini', kiwis: 'kiwi', gnocchis: 'gnocchi' };
+const INGREDIENT_SYNONYMS = { moehr: 'karott', knoblauchzeh: 'knoblauch', fruehlingszwiebel: 'lauchzwiebel' };
+
+function isQualifierWord(word) {
+  const normalized = transliterate(word);
+  return INGREDIENT_QUALIFIER.test(normalized) || INGREDIENT_FILLER.has(normalized);
 }
+
+// Einfache Wortstamm-Bildung, damit Einzahl und Mehrzahl gleich werden (Zwiebel/Zwiebeln, Tomate/Tomaten, Möhre/Möhren).
+function stemGermanWord(word) {
+  if (INGREDIENT_IRREGULAR[word]) return INGREDIENT_IRREGULAR[word];
+  let stem = word;
+  if (word.length >= 6 && /(?:ons|as|os|ns)$/.test(word)) stem = word.slice(0, -1);
+  else if (word.length >= 5 && word.endsWith('en')) stem = word.slice(0, -2);
+  else if (word.length >= 5 && /[lr]n$/.test(word)) stem = word.slice(0, -1);
+  else if (word.length >= 4 && word.endsWith('e')) stem = word.slice(0, -1);
+  if (stem.length < 3) stem = word;
+  return INGREDIENT_SYNONYMS[stem] || stem;
+}
+
+function normalizeIngredientName(name) {
+  const text = transliterate(String(name ?? '').replace(/\([^)]*\)/g, ' '))
+    .replace(/(?<=\p{L})-(?=\p{L})/gu, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return '';
+  const words = text.split(' ');
+  const core = words.filter(word => !INGREDIENT_QUALIFIER.test(word) && !INGREDIENT_FILLER.has(word));
+  return (core.length ? core : words).map(stemGermanWord).join(' ');
+}
+
+// Anzeigename ohne Zusätze wie Farbe oder Klammern (z. B. „rote Paprika (groß)“ -> „Paprika“).
+function getCoreIngredientName(name) {
+  const words = String(name ?? '').replace(/\([^)]*\)/g, ' ').split(/\s+/).filter(Boolean);
+  const core = words.filter(word => !isQualifierWord(word));
+  return (core.length ? core : words).join(' ');
+}
+
+const UNIT_TABLE = (() => {
+  const table = {};
+  const add = (names, info) => names.forEach(name => { table[name] = info; });
+  add(['g', 'gr', 'gramm', 'gram'], ['mass', 1, 'g']);
+  add(['mg'], ['mass', 0.001, 'g']);
+  add(['kg', 'kilo', 'kilogramm'], ['mass', 1000, 'g']);
+  add(['ml', 'milliliter'], ['volume', 1, 'ml']);
+  add(['cl'], ['volume', 10, 'ml']);
+  add(['dl'], ['volume', 100, 'ml']);
+  add(['l', 'liter'], ['volume', 1000, 'ml']);
+  add(['', 'stueck', 'stuck', 'stücke', 'stuecke', 'stück', 'st', 'stk', 'ei', 'eier'], ['count', 1, 'Stück']);
+  add(['packung', 'packungen', 'pack', 'pk'], ['packung', 1, 'Packung']);
+  add(['paeckchen', 'päckchen', 'pck', 'pckg'], ['paeckchen', 1, 'Päckchen']);
+  add(['dose', 'dosen'], ['dose', 1, 'Dose']);
+  add(['el', 'essloeffel', 'esslöffel'], ['el', 1, 'EL']);
+  add(['tl', 'teeloeffel', 'teelöffel'], ['tl', 1, 'TL']);
+  add(['bund', 'bunde', 'buende', 'bünde'], ['bund', 1, 'Bund']);
+  add(['stange', 'stangen'], ['stange', 1, 'Stange']);
+  add(['zehe', 'zehen'], ['zehe', 1, 'Zehe']);
+  add(['scheibe', 'scheiben'], ['scheibe', 1, 'Scheibe']);
+  add(['prise', 'prisen'], ['prise', 1, 'Prise']);
+  add(['zweig', 'zweige'], ['zweig', 1, 'Zweig']);
+  add(['blatt', 'blaetter', 'blätter'], ['blatt', 1, 'Blatt']);
+  add(['kopf', 'koepfe', 'köpfe'], ['kopf', 1, 'Kopf']);
+  add(['becher'], ['becher', 1, 'Becher']);
+  add(['glas', 'glaeser', 'gläser'], ['glas', 1, 'Glas']);
+  add(['flasche', 'flaschen'], ['flasche', 1, 'Flasche']);
+  add(['tuete', 'tüte', 'tueten', 'tüten'], ['tuete', 1, 'Tüte']);
+  add(['wuerfel', 'würfel'], ['wuerfel', 1, 'Würfel']);
+  add(['handvoll'], ['handvoll', 1, 'Handvoll']);
+  return table;
+})();
+const UNIT_PLURALS = { Stange: 'Stangen', Zehe: 'Zehen', Packung: 'Packungen', Dose: 'Dosen', Scheibe: 'Scheiben', Prise: 'Prisen', Zweig: 'Zweige', Blatt: 'Blätter', Kopf: 'Köpfe', Glas: 'Gläser', Flasche: 'Flaschen', Tüte: 'Tüten' };
 
 function getUnitInfo(unit) {
   const normalized = String(unit || '').trim().toLocaleLowerCase('de-DE').replace(/\./g, '');
-  const units = {
-    g: ['mass', 1, 'g'], gramm: ['mass', 1, 'g'], gram: ['mass', 1, 'g'],
-    kg: ['mass', 1000, 'g'], kilogramm: ['mass', 1000, 'g'],
-    ml: ['volume', 1, 'ml'], milliliter: ['volume', 1, 'ml'],
-    l: ['volume', 1000, 'ml'], liter: ['volume', 1000, 'ml'],
-    stueck: ['count', 1, 'Stück'], st: ['count', 1, 'Stück'], stk: ['count', 1, 'Stück'], stück: ['count', 1, 'Stück'], ei: ['count', 1, 'Stück'], eier: ['count', 1, 'Stück'],
-    packung: ['packung', 1, 'Packung'], pack: ['packung', 1, 'Packung'], dose: ['dose', 1, 'Dose'], dosen: ['dose', 1, 'Dose'],
-    el: ['el', 1, 'EL'], essloeffel: ['el', 1, 'EL'], tl: ['tl', 1, 'TL'], teeloeffel: ['tl', 1, 'TL']
-  };
-  return units[normalized] || [normalized || 'unitless', 1, normalized];
+  return UNIT_TABLE[normalized] || UNIT_TABLE[transliterate(normalized)] || [normalized, 1, normalized, true];
 }
 
 function parseQuantity(amount, unit = '') {
@@ -85,8 +152,21 @@ function parseQuantity(amount, unit = '') {
     : Number(match[1].replace(',', '.'));
   if (!Number.isFinite(value)) return null;
   const parsedUnit = match[2].trim() || String(unit || '').trim();
-  const [dimension, factor, displayUnit] = getUnitInfo(parsedUnit);
-  return { value, dimension, factor, baseUnit: displayUnit, unit: parsedUnit || displayUnit };
+  const [dimension, factor, displayUnit, unknown] = getUnitInfo(parsedUnit);
+  return { value, dimension, factor, baseUnit: displayUnit, unit: unknown ? parsedUnit : displayUnit };
+}
+
+// Gibt eine Gesamtmenge sauber aus: 1700 g -> 1,7 kg, 1500 ml -> 1,5 l, 3 Zehe -> 3 Zehen.
+function formatBaseAmount(base, dimension, unit) {
+  const number = (value, digits) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: digits }).format(value);
+  if (dimension === 'mass' || dimension === 'volume') {
+    const small = dimension === 'mass' ? 'g' : 'ml';
+    const large = dimension === 'mass' ? 'kg' : 'l';
+    return Math.round(base) >= 1000 ? `${number(base / 1000, 2)} ${large}` : `${number(base, base < 10 ? 1 : 0)} ${small}`;
+  }
+  const rounded = Math.round(base * 100) / 100;
+  const label = rounded === 1 ? unit : (UNIT_PLURALS[unit] || unit);
+  return [number(rounded, 2), label].filter(Boolean).join(' ');
 }
 
 function formatQuantity(value, unit, factor = getUnitInfo(unit)[1]) {
@@ -499,9 +579,12 @@ function getShoppingData() {
     if (!name) return;
     const department = DEPARTMENTS.includes(ingredient.department) ? ingredient.department : 'Vorrat & Trockensortiment';
     const key = normalizeIngredientName(name);
-    if (!items.has(key)) items.set(key, { name, department, buckets: new Map(), unknownAmounts: [] });
+    if (!items.has(key)) items.set(key, { name, names: new Set(), department, buckets: new Map(), unknownAmounts: [] });
     const item = items.get(key);
+    item.names.add(name);
     const quantity = parseQuantity(ingredient.amount, ingredient.unit);
+    // Knoblauch wird mal in Stück, mal in Zehen angegeben: beides als Zehen zusammenzählen.
+    if (quantity && key === 'knoblauch' && quantity.dimension === 'count') Object.assign(quantity, { dimension: 'zehe', baseUnit: 'Zehe', unit: 'Zehe' });
     if (!quantity) {
       const label = [ingredient.amount, ingredient.unit].filter(Boolean).join(' ').trim();
       if (label && !item.unknownAmounts.includes(label)) item.unknownAmounts.push(label);
@@ -527,6 +610,13 @@ function getShoppingData() {
   });
 
   const preparedItems = [...items.values()].map(item => {
+    if (item.names.size > 1) {
+      // Gleiche Zutat unter verschiedenen Schreibweisen: neutralen Namen anzeigen (Paprika statt „Paprika rot“).
+      const cores = [...new Set([...item.names].map(getCoreIngredientName))].filter(Boolean);
+      const needsPlural = [...item.buckets.values()].some(bucket => bucket.requiredBase > 1);
+      const chosen = cores.sort((a, b) => needsPlural ? b.length - a.length : a.length - b.length)[0] || item.name;
+      item.name = chosen.charAt(0).toLocaleUpperCase('de-DE') + chosen.slice(1);
+    }
     const requirements = [...item.buckets.entries()].map(([dimension, bucket]) => {
       const stockKey = `${normalizeIngredientName(item.name)}|${dimension}`;
       const availableBase = stockByNameAndDimension.get(stockKey) || 0;
@@ -536,14 +626,14 @@ function getShoppingData() {
     });
     const amounts = requirements
       .filter(requirement => requirement.missingBase > 0.000001)
-      .map(requirement => formatQuantity(requirement.missingBase, requirement.unit, requirement.factor));
+      .map(requirement => formatBaseAmount(requirement.missingBase, requirement.dimension, requirement.unit));
     amounts.push(...item.unknownAmounts);
     const fullyInStock = requirements.length > 0 && !item.unknownAmounts.length && requirements.every(requirement => requirement.missingBase <= 0.000001);
     const stockNotes = requirements.filter(requirement => requirement.usedBase > 0).map(requirement => {
       const remaining = requirement.availableBase - requirement.usedBase;
       return remaining > 0.000001
-        ? `${formatQuantity(requirement.usedBase, requirement.unit, requirement.factor)} vorrätig · Rest danach: ${formatQuantity(remaining, requirement.unit, requirement.factor)}`
-        : `${formatQuantity(requirement.usedBase, requirement.unit, requirement.factor)} vorrätig · wird aufgebraucht`;
+        ? `${formatBaseAmount(requirement.usedBase, requirement.dimension, requirement.unit)} vorrätig · Rest danach: ${formatBaseAmount(remaining, requirement.dimension, requirement.unit)}`
+        : `${formatBaseAmount(requirement.usedBase, requirement.dimension, requirement.unit)} vorrätig · wird aufgebraucht`;
     });
     return {
       ...item,
@@ -631,7 +721,7 @@ function renderShoppingList() {
     const note = item.fullyInStock
       ? remaining ? `Noch vorrätig (Rest danach: ${remaining})` : 'Noch vorrätig (wird aufgebraucht)'
       : item.stockNote;
-    return `<label class="shopping-item ${checked ? 'checked' : ''} ${item.fullyInStock ? 'in-stock' : ''}"><input class="check-touch" type="checkbox" data-shopping-check="${escapeHTML(item.key)}" ${checked ? 'checked' : ''} ${item.fullyInStock ? 'disabled' : ''}><span>${escapeHTML(item.name)}${item.amounts.length ? ` <small>· ${escapeHTML(item.amounts.join(' + '))}</small>` : ''}${note ? `<small class="stock-note"> · ${escapeHTML(note)}</small>` : ''}</span></label>`;
+    return `<label class="shopping-item ${checked ? 'checked' : ''} ${item.fullyInStock ? 'in-stock' : ''}"><input class="check-touch" type="checkbox" data-shopping-check="${escapeHTML(item.key)}" ${checked ? 'checked' : ''} ${item.fullyInStock ? 'disabled' : ''}><span>${escapeHTML(item.name)}${item.amounts.length ? ` <small>(${escapeHTML(item.amounts.join(' + '))})</small>` : ''}${note ? `<small class="stock-note"> · ${escapeHTML(note)}</small>` : ''}</span></label>`;
   }).join('')}</section>`).join('');
   list.innerHTML = ordinary || '<div class="empty-state">Für deinen Plan sind keine Einkaufszutaten eingetragen.</div>';
 }
@@ -950,7 +1040,7 @@ function getWhatsAppText() {
   groups.forEach(group => {
     lines.push('', `*${group.department}*`);
     group.items.forEach(item => {
-      const amount = item.amounts.length ? ` — ${item.amounts.join(' + ')}` : '';
+      const amount = item.amounts.length ? ` (${item.amounts.join(' + ')})` : '';
       lines.push(`☐ ${item.name}${amount}`);
     });
   });
@@ -1316,7 +1406,7 @@ async function sendToBring() {
   }
   const items = getPurchasableGroups().flatMap(group => group.items).map(item => {
     const amounts = item.amounts.map(amount => amount.replace(/^(\d{1,3})\.(\d{3})(?=\s*(?:g|ml)\b)/i, '$1$2').replace(/^(\d+(?:[.,]\d+)?)\s+(g|kg|mg|ml|l)\b/i, '$1$2'));
-    return [amounts.join(' + '), item.name].filter(Boolean).join(' ');
+    return amounts.length > 1 ? `${item.name} (${amounts.join(' + ')})` : [amounts[0], item.name].filter(Boolean).join(' ');
   });
   if (!items.length) {
     showPlanNotice('Alles ist vorrätig oder bereits abgehakt – es gibt nichts zu kaufen.');
