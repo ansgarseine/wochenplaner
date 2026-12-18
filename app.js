@@ -48,12 +48,25 @@ function readSavedState() {
 const state = readSavedState();
 state.settings.equipment = [...new Set((Array.isArray(state.settings.equipment) ? state.settings.equipment : []).filter(item => EQUIPMENT.includes(item)))];
 if (!state.settings.equipment.length) state.settings.equipment = ['Herd & Pfanne'];
-let apiKey = localStorage.getItem('kuechenplaner-groq-key') || '';
-let githubToken = localStorage.getItem('kuechenplaner-github-token') || localStorage.getItem('kuechenplaner-gist-token') || '';
+function readStorageValue(key) {
+  try {
+    return localStorage.getItem(key) || '';
+  } catch (error) {
+    console.warn(`Der lokale Speicher konnte für "${key}" nicht gelesen werden.`, error);
+    return '';
+  }
+}
+
+let apiKey = readStorageValue('kuechenplaner-groq-key');
+let githubToken = readStorageValue('kuechenplaner-github-token') || readStorageValue('kuechenplaner-gist-token');
 let toastTimer;
 let liveRecipeUrl = '';
 let bringDeeplink = '';
-const $ = selector => document.querySelector(selector);
+const $ = selector => {
+  const element = document.querySelector(selector);
+  if (!element) throw new Error(`Benötigtes Seitenelement fehlt: ${selector}`);
+  return element;
+};
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const money = value => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(value) || 0);
 
@@ -72,6 +85,15 @@ const INGREDIENT_SYNONYMS = { moehr: 'karott', knoblauchzeh: 'knoblauch', fruehl
 function isQualifierWord(word) {
   const normalized = transliterate(word);
   return INGREDIENT_QUALIFIER.test(normalized) || INGREDIENT_FILLER.has(normalized);
+
+function showStartupError(error) {
+  console.error('Die Startseite konnte nicht vollständig initialisiert werden.', error);
+  const panel = document.getElementById('startup-error');
+  if (panel) {
+    panel.textContent = `Die Startseite konnte nicht vollständig geladen werden. ${error?.message || String(error)}`;
+    panel.hidden = false;
+  }
+}
 }
 
 // Einfache Wortstamm-Bildung, damit Einzahl und Mehrzahl gleich werden (Zwiebel/Zwiebeln, Tomate/Tomaten, Möhre/Möhren).
@@ -1763,12 +1785,16 @@ function captureSharedKey() {
   }
 }
 
-initializeSettings();
-setupEvents();
-renderFavorites();
-renderPlan();
-captureSharedKey();
-selectTab('plan');
+try {
+  initializeSettings();
+  setupEvents();
+  renderFavorites();
+  renderPlan();
+  captureSharedKey();
+  selectTab('plan');
+} catch (error) {
+  showStartupError(error);
+}
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(error => console.error('Der Offline-Modus konnte nicht aktiviert werden.', error)));
