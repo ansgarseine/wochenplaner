@@ -85,6 +85,7 @@ const INGREDIENT_SYNONYMS = { moehr: 'karott', knoblauchzeh: 'knoblauch', fruehl
 function isQualifierWord(word) {
   const normalized = transliterate(word);
   return INGREDIENT_QUALIFIER.test(normalized) || INGREDIENT_FILLER.has(normalized);
+}
 
 function showStartupError(error) {
   console.error('Die Startseite konnte nicht vollständig initialisiert werden.', error);
@@ -93,7 +94,6 @@ function showStartupError(error) {
     panel.textContent = `Die Startseite konnte nicht vollständig geladen werden. ${error?.message || String(error)}`;
     panel.hidden = false;
   }
-}
 }
 
 // Einfache Wortstamm-Bildung, damit Einzahl und Mehrzahl gleich werden (Zwiebel/Zwiebeln, Tomate/Tomaten, Möhre/Möhren).
@@ -1453,27 +1453,6 @@ function encodeBase64UTF8(value) {
   return btoa(binary);
 }
 
-async function waitForRecipeOnPages(buildId) {
-  const recipePath = 'https://ansgarseine.github.io/wochenplaner/rezept.html';
-  const deadline = Date.now() + 35000;
-  const marker = `<meta name="build-id" content="${buildId}">`;
-  while (Date.now() < deadline) {
-    const controller = new AbortController();
-    const requestTimeout = setTimeout(() => controller.abort(), Math.min(2500, deadline - Date.now()));
-    try {
-      const response = await fetch(`${recipePath}?v=${Date.now()}`, { cache: 'no-store', signal: controller.signal });
-      if (response.ok && (await response.text()).includes(marker)) return `${recipePath}?v=${buildId}`;
-    } catch (error) {
-      if (error.name !== 'AbortError') console.warn('GitHub Pages ist für den Rezept-Check noch nicht erreichbar.', error);
-    } finally {
-      clearTimeout(requestTimeout);
-    }
-    const remaining = deadline - Date.now();
-    if (remaining > 0) await new Promise(resolve => setTimeout(resolve, Math.min(3000, remaining)));
-  }
-  throw new Error('Das Rezept wurde nach 35 Sekunden noch nicht auf GitHub Pages veröffentlicht. Bitte versuche es erneut.');
-}
-
 async function sendToBring() {
   if (!state.plan.length) {
     showPlanNotice('Erstelle zuerst einen Wochenplan, damit deine Einkaufsliste gefüllt wird.');
@@ -1498,7 +1477,7 @@ async function sendToBring() {
   button.textContent = 'Rezept wird veröffentlicht …';
   $('#bring-share').disabled = true;
   $('#bring-whatsapp').disabled = true;
-  $('#bring-link-status').textContent = 'Rezept wird auf GitHub Pages veröffentlicht …';
+  $('#bring-link-status').textContent = 'Rezept wird auf GitHub gespeichert …';
   try {
     const personenAnzahl = Math.max(1, Number(state.settings.people) || 1);
     const apiUrl = 'https://api.github.com/repos/ansgarseine/wochenplaner/contents/rezept.html';
@@ -1529,9 +1508,11 @@ async function sendToBring() {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.message || `rezept.html konnte nicht aktualisiert werden (HTTP ${response.status}). Prüfe den public_repo-Schreibzugriff des Tokens.`);
-    $('#bring-link-status').textContent = 'Veröffentliche Einkaufsliste für Bring! (ca. 20 Sek.)…';
+    const commitSha = result.commit?.sha;
+    if (!commitSha) throw new Error('GitHub hat keinen Commit-SHA für das gespeicherte Rezept zurückgegeben.');
+    liveRecipeUrl = `https://raw.githack.com/ansgarseine/wochenplaner/${commitSha}/rezept.html`;
+    $('#bring-link-status').textContent = 'Bereite den Bring!-Link vor …';
     $('#bring-dialog').showModal();
-    liveRecipeUrl = await waitForRecipeOnPages(buildId);
     bringDeeplink = 'https://api.getbring.com/rest/bringrecipes/deeplink?url=' + encodeURIComponent(liveRecipeUrl) + '&source=web&baseQuantity=' + personenAnzahl + '&requestedQuantity=' + personenAnzahl;
     $('#bring-share').disabled = false;
     $('#bring-whatsapp').disabled = false;
@@ -1540,7 +1521,7 @@ async function sendToBring() {
     openLink.removeAttribute('aria-disabled');
     $('#bring-link-status').textContent = 'Die Einkaufsliste ist live und bereit für Bring!. Du kannst sie teilen oder direkt öffnen.';
   } catch (error) {
-    console.error('Das GitHub-Pages-Rezept konnte nicht veröffentlicht werden.', error);
+    console.error('Das Bring!-Rezept konnte nicht veröffentlicht werden.', error);
     $('#bring-link-status').textContent = error.message || 'Die Veröffentlichung ist fehlgeschlagen.';
     showPlanNotice(`Bring!-Import konnte nicht vorbereitet werden: ${error.message || String(error)}`);
   } finally {
